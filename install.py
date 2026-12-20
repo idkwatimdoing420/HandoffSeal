@@ -40,12 +40,16 @@ def install(home, desktop=None):
 
 
 def sample(home):
-    from continuity import transact
+    from continuity import bundle, git_state, transact
+    from datetime import datetime, timezone
+    state_time = datetime.now(timezone.utc).isoformat()
     home.mkdir(parents=True,exist_ok=True)
     repo = Path(tempfile.mkdtemp(prefix='sample-',dir=home))
     for args in [('init','-q'),('-c','user.name=Demo','-c','user.email=demo@example.invalid',
                  '-c','commit.gpgsign=false','commit','--allow-empty','-qm','Synthetic example')]:
         subprocess.run(['git','-C',str(repo),*args],check=True)
+    state = git_state(repo)
+    events = []
     for kind,key,agent,value,note in [
         ('require','linux','owner','permanent','Run the Linux suite'),
         ('require','windows','owner','permanent','Check Windows compatibility'),
@@ -56,7 +60,9 @@ def sample(home):
         ('task','inspect','nova','start','Review Windows log B'),
         ('permission','publish','owner','deny','Example only'),
         ('checkpoint','next','nova','resume','Review windows as owner with fail, then finish task inspect.')]:
-        transact(repo,dict(kind=kind,key=key,agent=agent,value=value,note=note))
+        events.append(dict(kind=kind,key=key,agent=agent,value=value,note=note,
+                           git=state,time=state_time))
+    transact(repo,incoming=bundle(events))
     return repo
 
 
@@ -65,6 +71,7 @@ def pick(home):
     from tkinter import filedialog
     root = tk.Tk()
     root.title('HandoffSeal')
+    root.resizable(False, False)
     chosen = []
     def select(demo=False):
         path = 'demo' if demo else filedialog.askdirectory(title='Choose a trusted Git project')

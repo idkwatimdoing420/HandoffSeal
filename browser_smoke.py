@@ -45,6 +45,7 @@ def smoke():
             assert '50%' in page.inner_text('#panel') and '100%' in page.inner_text('#panel')
             click('Tasks')
             click('Update')
+            page.fill('#agent','owner')
             page.select_option('#value','done')
             page.fill('#note','finished')
             click('Save update')

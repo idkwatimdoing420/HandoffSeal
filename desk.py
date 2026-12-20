@@ -103,6 +103,9 @@ def server(repo):
                     from benchmark import benchmark
                     return self.send(200, benchmark())
                 require(op in ('read','record','restore'), 'Unknown operation')
+                if op != 'read':
+                    field = 'entry' if op == 'record' else 'bundle'
+                    require(isinstance(data.get(field), dict), 'Missing entry or bundle')
                 token = data.get('token')
                 require(op == 'read' or isinstance(token,str), 'Refresh before saving')
                 view = transact(repo, data.get('entry') if op == 'record' else None,

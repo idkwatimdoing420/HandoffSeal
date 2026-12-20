@@ -123,4 +123,6 @@ def main(argv=None):
         return 2
 
 if __name__ == '__main__':
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(errors='backslashreplace')
     sys.exit(main())

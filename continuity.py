@@ -70,7 +70,10 @@ def project(events, current):
             seen.add(key)
             if kind == 'claim':
                 require(agent not in reports[ref], 'Duplicate claim for this agent and revision')
-                require(ref not in reviews, 'Review closed this revision. Record a new review to correct it')
+                # Reviews cover only evidence available at the time of review.
+                require(ref not in reviews or reviews[ref]['agent'] != agent,
+                        'A reviewer cannot submit their own claim')
+                reviews.pop(ref, None)
                 reports[ref][agent] = row
             else:
                 require(agent not in reports[ref], 'Review must come from a separate identity')
@@ -118,7 +121,9 @@ def project(events, current):
         ref = scope(current), key
         review = reviews.get(ref)
         claims = list(reports[ref].values())
-        if review:
+        if current['dirty'] and (claims or review):
+            status = 'DIRTY'
+        elif review:
             status = review['value'].upper()
         elif len({c['value'] for c in claims}) > 1:
             status = 'CONFLICT'

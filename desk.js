@@ -10,7 +10,7 @@ const types = {
   checkpoint:['Checkpoint','resume','Describe exactly where the next person should resume.'],
   permission:['Permission','deny allow','Record an owner decision for an action ID. Allow expires on drift. This never grants access.']
 };
-let view, page='Requirements', bench;
+let view, page='Requirements', bench, stale=true;
 function el(tag,content,cls){
   const node=document.createElement(tag);
   node.textContent=content;
@@ -24,17 +24,20 @@ async function api(op,extra={}){
   return data;
 }
 function error(e){
+  stale=true;
   $('error').hidden=false;
   $('error').textContent=e.message;
   $('state').textContent='Refresh required';
 }
 async function refresh(){
-  try{view=await api('read');render()}catch(e){error(e)}
+  try{view=await api('read');stale=false;render()}catch(e){error(e)}
 }
 function openForm(kind='require',key=''){
+  if(stale)return;
   $('kind').value=kind;
   options();
   $('key').value=key;
+  $('agent').value='';
   $('note').value=$('warning').textContent='';
   dialog.showModal();
 }
@@ -56,10 +59,11 @@ function row(title,detail,status,action){
 }
 const describe=r=>r.agent+' · '+r.value+' — '+r.note;
 function render(){
-  $('error').hidden=true;
+  if(!view)return;
+  $('error').hidden=!stale;
   $('name').textContent=view.name;
   $('git').textContent=view.git.branch+'  /  '+view.git.head.slice(0,10)+'  /  '+(view.git.dirty?'dirty':'clean');
-  $('state').textContent=view.blocked?'Needs attention':'Reviewed checks pass';
+  $('state').textContent=stale?'Refresh required':view.blocked?'Needs attention':'Reviewed checks pass';
   $('block').textContent=view.blockers.join('   ·   ')||'No open tasks or check blockers. Confirm permissions separately.';
   $('next').textContent=view.checkpoint?.note||'Save the next step before switching agents.';
   $('seal').textContent=view.seal.slice(0,14);
@@ -113,10 +117,10 @@ $('form').onsubmit=async e=>{
     view=await api('record',{entry,token:view.token});
     page=({task:'Tasks',permission:'Permissions',checkpoint:'History'})[entry.kind]||'Requirements';
     dialog.close();render();
-  }catch(err){$('warning').textContent=err.message}
+  }catch(err){$('warning').textContent=err.message;if(err.message.includes('Refresh'))error(err)}
 };
 $('copy').onclick=async()=>{
-  try{view=await api('read');render();await navigator.clipboard.writeText(view.brief);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy handoff',1700)}catch(e){error(e)}
+  try{view=await api('read');stale=false;render();await navigator.clipboard.writeText(view.brief);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy handoff',1700)}catch(e){error(e)}
 };
 $('save').onclick=async()=>{
   try{

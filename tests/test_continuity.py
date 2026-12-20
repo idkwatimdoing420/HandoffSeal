@@ -13,7 +13,7 @@ from unittest.mock import patch
 from benchmark import benchmark
 from continuity import brief, bundle, database, transact
 from desk import server
-from install import install, sample
+from install import install, sample, pick
 
 
 class Continuity(unittest.TestCase):
@@ -37,6 +37,12 @@ class Continuity(unittest.TestCase):
         self.assertEqual(result['conflicts'][0]['resolution']['value'], 'fail')
         self.update(value='pass')
         self.assertFalse(self.update('task','done',key='inspect')['blocked'])
+
+    def test_late_contradiction_reopens_review(self):
+        result = self.update('claim','fail','nova','linux')
+        self.assertEqual(result['requirements']['linux']['status'],'CONFLICT')
+        self.assertIsNone(result['scores']['atlas']['agreement'])
+        self.assertEqual(self.update(key='linux')['scores']['nova']['agreement'],100)
 
     def test_stale_writer(self):
         before = transact(self.repo)
@@ -88,6 +94,21 @@ os._exit(7)"""
         suite = benchmark()
         self.assertGreaterEqual(len(suite['cases']),20)
         self.assertTrue(suite['passed'],suite)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows project picker')
+    def test_windows_picker(self):
+        import tkinter as tk
+
+        def click_sample(root):
+            for widget in root.winfo_children():
+                if isinstance(widget, tk.Button) and widget.cget('text') == 'Try a new sample':
+                    widget.invoke()
+                    return
+            self.fail('Missing sample button')
+
+        with patch.object(tk.Tk,'mainloop',click_sample):
+            chosen = pick(self.home)
+        self.assertEqual(transact(chosen)['pending'],['inspect'])
 
     def test_installed_cli(self):
         app = install(self.home, desktop=self.home)
