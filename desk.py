@@ -103,6 +103,10 @@ def server(repo):
                 data = parse(self.rfile.read(size))
                 require(isinstance(data, dict), 'Expected object')
                 op = data.get('op')
+                if op == 'connections':
+                    return self.send(200, integrations.connections(repo))
+                if op == 'check-bridge':
+                    return self.send(200, integrations.check_bridge(repo,data.get('agent')))
                 if op == 'snapshots':
                     return self.send(200, automation.snapshots(repo))
                 if op == 'benchmark':

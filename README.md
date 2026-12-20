@@ -8,7 +8,7 @@ HandoffSeal stores a local journal for each trusted Git checkout. Capture a task
 
 ## Desktop and assistant connections
 
-[Download Windows x64 setup](https://github.com/idkwatimdoing420/HandoffSeal/releases/download/v0.3.0/HandoffSeal-Setup.exe) · [Checksum](https://github.com/idkwatimdoing420/HandoffSeal/releases/download/v0.3.0/HandoffSeal-Setup.sha256)
+[Download Windows x64 setup](https://github.com/idkwatimdoing420/HandoffSeal/releases/download/v0.3.1/HandoffSeal-Setup.exe) · [Checksum](https://github.com/idkwatimdoing420/HandoffSeal/releases/download/v0.3.1/HandoffSeal-Setup.sha256)
 
 The unsigned Windows x64 setup package includes Python and Tk. Install Git for Windows first. Run HandoffSeal-Setup.exe and open **HandoffSeal Desktop**. Upgrading keeps the journals in your user folder. An unsigned installer may be blocked by device policy. Use the source installer below if needed. The Windows build job on [Tests](https://github.com/idkwatimdoing420/HandoffSeal/actions/workflows/tests.yml?query=branch%3Amain) produces the installer and checksum as a downloadable artifact for signed-in users.
 

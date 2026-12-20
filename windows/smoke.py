@@ -45,12 +45,19 @@ with tempfile.TemporaryDirectory(prefix='Seal offline ') as temp:
     p = subprocess.Popen([cli,'dashboard','--no-browser','--repo',repo], cwd=temp,
                          env=env, stdout=subprocess.PIPE)
     try:
-        base = p.stdout.readline().decode().strip().split('#')[0]
+        base,session = p.stdout.readline().decode().strip().split('#')
         assert base.startswith('http://127.0.0.1:')
         for name in ('','desk.js','desk.css'):
             with urllib.request.urlopen(base+name,timeout=10) as response:
                 assert response.status==200 and len(response.read())>100
-        print('Installed dashboard and bundled assets passed')
+        def post(**data):
+            req = urllib.request.Request(base+'api',data=json.dumps(data).encode(),
+                headers={'Origin':base.rstrip('/'),'X-Session':session,'Content-Type':'application/json'})
+            with urllib.request.urlopen(req,timeout=25) as response:
+                return json.load(response)
+        assert post(op='check-bridge',agent='codex')['ok']
+        assert post(op='connections')['profiles']['codex']['read'] is None
+        print('Installed dashboard, local bridge and bundled assets passed')
     finally:
         p.kill()
         p.wait(timeout=15)
