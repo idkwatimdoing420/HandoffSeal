@@ -27,3 +27,59 @@ jobs:
           set "HANDOFFSEAL_HOME=%RUNNER_TEMP%\seal install"
           call Install.cmd --no-launch
           dir /b /ad "%HANDOFFSEAL_HOME%\app-*" || exit /b 1
+
+  windows-installer:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Build installer with bundled Python and Tk
+        shell: pwsh
+        run: |
+          python -m pip install pyinstaller==6.16.0
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to install PyInstaller' }
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to install Inno Setup' }
+          }
+          ./windows/build.ps1
+      - name: Install and test the Windows package
+        shell: pwsh
+        run: |
+          $setup = Start-Process ./dist/HandoffSeal-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)" }
+          python windows/smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandoffSeal-Windows-x64
+          path: |
+            dist/HandoffSeal-Setup.exe
+            dist/HandoffSeal-Setup.sha256
+          if-no-files-found: error
+
+  release-windows:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release HandoffSeal 0.3.0 for Windows')
+    needs: windows-installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: HandoffSeal-Windows-x64
+      - name: Publish the verified Windows binaries for version 0.3.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          expected=$(tr -d '\r\n' < HandoffSeal-Setup.sha256 | tr A-F a-f)
+          test "$expected" = "$(sha256sum HandoffSeal-Setup.exe | cut -d ' ' -f 1)"
+          gh release create v0.3.0 HandoffSeal-Setup.exe HandoffSeal-Setup.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title 'HandoffSeal 0.3.0 for Windows' \
+            --notes 'Windows x64 per-user installer with bundled Python and Tk. Requires Git for Windows. This build is unsigned. Includes project switching, local automatic handoffs, usage hooks, requirement coverage, agent trends and four MCP profiles. Client authorization is separate. See INTEGRATIONS.md for instructions.'

@@ -6,7 +6,8 @@ import subprocess
 import sys
 import tempfile
 
-FILES = ('actions.py','audit.py','handoffseal.py','desk.py','continuity.py','benchmark.py',
+FILES = ('automation.py','integrations.py','performance.py','projects.py','INTEGRATIONS.md',
+         'actions.py','audit.py','handoffseal.py','desk.py','continuity.py','benchmark.py',
          'cases.json','desk.html','desk.js','desk.css','install.py','LICENSE','README.md')
 HERE = Path(__file__).resolve().parent
 
@@ -91,19 +92,71 @@ def saved_samples(home):
 
 
 def pick(home):
+    import projects
+    import sqlite3
     import tkinter as tk
     from tkinter import filedialog, messagebox
     root = tk.Tk()
     root.title('HandoffSeal')
     root.resizable(False, False)
     chosen = []
+    def open_project(path):
+        if not path:
+            return
+        try:
+            trusted = projects.register(path,home)
+        except (ValueError, OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
+            hint = str(exc) if isinstance(exc,ValueError) else 'Choose a Git project root with a commit. Check folder and journal access.'
+            messagebox.showerror('Cannot open project',hint,parent=root)
+            return
+        chosen.append(trusted)
+        root.destroy()
     def select(demo=False):
-        path = 'demo' if demo else filedialog.askdirectory(title='Choose a trusted Git project')
-        if path:
-            chosen.append(path)
+        if demo:
+            chosen.append('demo')
             root.destroy()
+        else:
+            open_project(filedialog.askdirectory(title='Choose a trusted Git project',parent=root))
     tk.Label(root,text='HandoffSeal',font=('Arial',20,'bold')).pack(padx=60,pady=15)
     tk.Button(root,text='Open trusted Git project',width=32,command=select).pack(pady=6)
+    recent = projects.list_projects(home)
+    if recent:
+        group = tk.LabelFrame(root,text='Recent projects',padx=8,pady=6)
+        group.pack(padx=16,pady=5,fill='x')
+        paths = tk.Listbox(group,width=58,height=min(5,len(recent)),exportselection=False)
+        vertical = tk.Scrollbar(group,command=paths.yview)
+        horizontal = tk.Scrollbar(group,orient='horizontal',command=paths.xview)
+        paths.configure(yscrollcommand=vertical.set,xscrollcommand=horizontal.set)
+        paths.grid(row=0,column=0,columnspan=2,sticky='ew')
+        vertical.grid(row=0,column=2,sticky='ns')
+        horizontal.grid(row=1,column=0,columnspan=2,sticky='ew')
+        for row in recent:
+            paths.insert('end',row['path'])
+        paths.selection_set(0)
+        def resume_recent(event=None):
+            if paths.curselection():
+                try:
+                    path = projects.registered_path(paths.get(paths.curselection()[0]), home)
+                except (OSError, ValueError, sqlite3.Error, subprocess.CalledProcessError):
+                    messagebox.showerror('Cannot resume','Check the journal and project location before opening again.',parent=root)
+                    return
+                open_project(path)
+        def forget_recent():
+            if not paths.curselection():
+                return
+            index = paths.curselection()[0]
+            path = paths.get(index)
+            if messagebox.askyesno('Forget project',f'Remove {path} from recent projects? Your files and journal will stay intact.',parent=root):
+                projects.forget(path,home)
+                paths.delete(index)
+                if paths.size():
+                    paths.selection_set(min(index,paths.size()-1))
+                else:
+                    group.destroy()
+        paths.bind('<Double-Button-1>',resume_recent)
+        paths.bind('<Return>',resume_recent)
+        tk.Button(group,text='Open selected project',command=resume_recent).grid(row=2,column=0,pady=4)
+        tk.Button(group,text='Forget project',command=forget_recent).grid(row=2,column=1,pady=4)
     previous = saved_samples(home)
     if previous:
         tk.Label(root,text='Saved samples  •  Select a journal to resume').pack(pady=5)
@@ -137,42 +190,55 @@ def pick(home):
     return sample(home) if chosen[0]=='demo' else chosen[0]
 
 
-def window(home):
+def _dashboard(repo):
     import tkinter as tk
     from tkinter import messagebox
     import threading
     import webbrowser
     from desk import server
     from continuity import transact
+    switch = False
+    transact(repo)
+    with server(repo) as app:
+        root = tk.Tk()
+        root.title('HandoffSeal')
+        tk.Label(root,text='Dashboard running',font=('Arial',16,'bold')).pack(padx=48,pady=12)
+        tk.Label(root,text=str(repo),wraplength=340).pack()
+        tk.Label(root,text='You can minimize this window. Closing it stops the dashboard.').pack(padx=18,pady=10)
+        def show():
+            if not webbrowser.open(app.url):
+                messagebox.showerror('HandoffSeal','Set a default web browser and try again.')
+        def stop():
+            if messagebox.askyesno('HandoffSeal','Stop this dashboard? Open tabs will disconnect.'):
+                root.destroy()
+        def change():
+            nonlocal switch
+            if messagebox.askyesno('Switch project','Disconnect this dashboard and return to the project picker? Save any unfinished form first.',parent=root):
+                switch = True
+                root.destroy()
+        root.protocol('WM_DELETE_WINDOW',stop)
+        tk.Button(root,text='Open dashboard',command=show,width=24).pack(pady=6)
+        tk.Button(root,text='Switch project',command=change,width=24).pack(pady=6)
+        tk.Button(root,text='Stop dashboard',command=stop,width=24).pack(pady=10)
+        thread = threading.Thread(target=app.serve_forever,daemon=True)
+        thread.start()
+        try:
+            root.after(150,show)
+            root.mainloop()
+        finally:
+            app.shutdown()
+            thread.join()
+    return switch
+
+
+def window(home):
     try:
-        repo = pick(home)
-        if not repo:
-            return
-        transact(repo)
-        with server(repo) as app:
-            root = tk.Tk()
-            root.title('HandoffSeal')
-            tk.Label(root,text='Dashboard running',font=('Arial',16,'bold')).pack(padx=48,pady=12)
-            tk.Label(root,text=Path(repo).name,wraplength=340).pack()
-            tk.Label(root,text='You can minimize this window. Closing it stops the dashboard.').pack(padx=18,pady=10)
-            def show():
-                if not webbrowser.open(app.url):
-                    messagebox.showerror('HandoffSeal','Set a default web browser and try again.')
-            def stop():
-                if messagebox.askyesno('HandoffSeal','Stop this dashboard? Open tabs will disconnect.'):
-                    root.destroy()
-            root.protocol('WM_DELETE_WINDOW',stop)
-            tk.Button(root,text='Open dashboard',command=show,width=24).pack(pady=6)
-            tk.Button(root,text='Stop dashboard',command=stop,width=24).pack(pady=10)
-            thread = threading.Thread(target=app.serve_forever,daemon=True)
-            thread.start()
-            try:
-                root.after(150,show)
-                root.mainloop()
-            finally:
-                app.shutdown()
-                thread.join()
+        while True:
+            repo = pick(home)
+            if not repo or not _dashboard(repo):
+                return
     except Exception as exc:
+        from tkinter import messagebox
         messagebox.showerror('HandoffSeal',str(exc))
 
 
@@ -181,7 +247,7 @@ if __name__ == '__main__':
     if '--help' in sys.argv:
         print('install.py [--no-launch] or install.py --launch [REPO]')
         sys.exit()
-    if '--window' in sys.argv:
+    if '--window' in sys.argv or (os.name != 'nt' and sys.argv[1:] == ['--launch']):
         window(home)
     elif os.name == 'nt' and sys.argv[1:] == ['--launch']:
         subprocess.Popen([sys.executable,str(HERE/'install.py'),'--window'],

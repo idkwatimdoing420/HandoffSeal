@@ -6,6 +6,10 @@ import secrets
 import sqlite3
 import subprocess
 import webbrowser
+import time
+import automation
+import performance
+import integrations
 
 from actions import parse
 from continuity import OPTIONS, brief, bundle, transact, require
@@ -99,6 +103,8 @@ def server(repo):
                 data = parse(self.rfile.read(size))
                 require(isinstance(data, dict), 'Expected object')
                 op = data.get('op')
+                if op == 'snapshots':
+                    return self.send(200, automation.snapshots(repo))
                 if op == 'benchmark':
                     from benchmark import benchmark
                     return self.send(200, benchmark())
@@ -110,11 +116,26 @@ def server(repo):
                 require(op == 'read' or isinstance(token,str), 'Refresh before saving')
                 view = transact(repo, data.get('entry') if op == 'record' else None,
                                 data.get('bundle') if op == 'restore' else None, token)
-                self.send(200, dict(view, brief=brief(view), name=Path(repo).resolve().name))
+                configs = {key: integrations.client_config(repo,key) for key in integrations.AGENTS}
+                self.send(200, dict(view, brief=brief(view), name=Path(repo).resolve().name,
+                                    coverage=automation.coverage(view), trends=performance.trends(view),
+                                    clients=configs, guidance=automation.guidance(view)))
             except (ValueError, OSError, RecursionError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 self.send(400, {'error':str(exc) if isinstance(exc,ValueError) else 'Check the repository and journal'})
 
-    app = ThreadingHTTPServer(('127.0.0.1',0), Handler)
+    class Dashboard(ThreadingHTTPServer):
+        next_check = time.monotonic()+60
+
+        def service_actions(self):
+            if time.monotonic() >= self.next_check:
+                self.next_check = time.monotonic()+60
+                try:
+                    transact(repo)
+                except (ValueError, OSError, sqlite3.Error, subprocess.CalledProcessError):
+                    # A transient Git lock must not stop the server. Reads still report errors.
+                    pass
+
+    app = Dashboard(('127.0.0.1',0), Handler)
     app.host = '127.0.0.1:' + str(app.server_port)
     app.url = 'http://' + app.host + '/#' + secret
     return app

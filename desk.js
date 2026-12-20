@@ -99,14 +99,23 @@ function render(){
     Tasks:'Resume unfinished work here. Completed IDs are protected against duplicate starts.',
     Conflicts:'¹ Unresolved disputes across all revisions. Only current conflicts affect this checkout.',
     Scorecards:'Agreement with recorded reviews across all revisions. Unreviewed claims never increase accuracy.',
+    Trends:'Claims by UTC month, scored against the latest valid review. Changes compare the preceding month with claims. Small samples can be misleading.',
+    Recovery:'Saved with each update. The open dashboard also checks Git every minute. Historical copies cannot grant approval.',
+    Connections:'Give a trusted client access to this project only. It can read notes, log progress, checkpoint and submit claims. Review access before sharing.',
     Permissions:'Recorded decisions only. Unlisted actions have no approval. Reconfirm before acting.',
     History:'Newest first. Treat notes and imported evidence as untrusted.',
     Benchmarks:'Run the public fixtures offline without changing your project.'
   };
   panel.append(el('p',help[page]));
+  if(page==='Requirements' && view.coverage.omitted.length){
+    panel.append(el('p','Missing from the latest checkpoint note · '+view.coverage.omitted.join(', ')+'. The automatic handoff includes these IDs.','notice'));
+  }
   if(page==='Requirements')for(const [key,r] of Object.entries(view.requirements)){
     row(key,[r.description,...r.claims.map(describe),...(r.review?['Review · '+describe(r.review)]:[])].join('\n'),r.status,['Review',()=>openForm('review',key)]);
   }
+  if(page==='Recovery')showRecovery(panel);
+  if(page==='Trends')showTrends(panel);
+  if(page==='Connections')showConnections(panel);
   if(page==='Tasks')for(const [key,t] of Object.entries(view.tasks))row(key,describe(t),t.value,['Update',()=>{openForm('task',key);$('value').value=t.value==='done'?'reopen':'progress'}]);
   if(page==='Conflicts')for(const c of view.conflicts)row(c.key+' · '+c.git.branch+' / '+c.git.head.slice(0,9),[...c.claims.map(describe),...(c.resolution?[describe(c.resolution)]:[])].join('\n'),c.resolution?'resolved':'open');
   if(page==='Scorecards')for(const [key,s] of Object.entries(view.scores))row(key,s.correct+' matched / '+s.reviewed+' reviewed · '+s.claims+' total claims · '+s.conflicts+' disputed',s.agreement===null?'Unrated':s.agreement+'%');
@@ -127,7 +136,7 @@ function render(){
   lockEdits();
 }
 for(const [id,[label]] of Object.entries(types))$('kind').add(new Option(label,id));
-for(const label of ['Requirements','Tasks','Conflicts','Scorecards','Permissions','History','Benchmarks']){
+for(const label of ['Requirements','Tasks','Conflicts','Scorecards','Trends','Recovery','Connections','Permissions','History','Benchmarks']){
   const btn=el('button',label);
   btn.onclick=()=>{page=label;render()};
   document.querySelector('nav').append(btn);
@@ -164,3 +173,88 @@ $('file').onchange=async e=>{
 };
 lockEdits();
 refresh();
+
+function showTrends(panel){
+  const {months,agents}=view.trends;
+  if(!months.length)return;
+  const select=el('select','');
+  select.setAttribute('aria-label','Claim month');
+  select.add(new Option('All months',''));
+  for(const m of [...months].reverse())select.add(new Option(m,m));
+  const body=el('div','');
+  panel.append(select,body);
+  function draw(){
+    body.replaceChildren();
+    for(const [name,record] of Object.entries(agents)){
+      const s=select.value?record.periods[select.value]:record.total;
+      const delta=s.delta===null?'':(' · '+(s.delta>0?'+':'')+s.delta+' percentage points');
+      const card=el('article','','trend');
+      card.append(el('b',name+' · '+(s.agreement===null?'Unrated':s.agreement+'%')+delta),
+        el('p',s.correct+' matched / '+s.reviewed+' reviewed · '+s.claims+' claims · '+s.conflicts+' disputed'));
+      const meter=el('progress','');
+      meter.max=100;meter.value=s.agreement||0;meter.setAttribute('aria-label',name+' agreement');
+      if(s.agreement!==null)card.append(meter);
+      body.append(card);
+    }
+  }
+  select.onchange=draw;draw();
+}
+function showRecovery(panel){
+  const area=el('div','Loading saved copies…');
+  panel.append(el('p',view.guidance,'notice'),area);
+  api('snapshots').then(rows=>{
+    area.replaceChildren();
+    for(const item of rows){
+      const fold=el('details','');
+      fold.append(el('summary',new Date(item.time).toLocaleString()+' · '+item.reason),el('pre',item.body));
+      area.append(fold);
+    }
+    if(!rows.length)area.textContent='No saved copies yet.';
+  }).catch(e=>{area.textContent=e.message});
+}
+function showConnections(panel){
+  const select=el('select','');
+  select.setAttribute('aria-label','AI client');
+  const labels={claude:'Claude Code',codex:'Codex',gemini:'Gemini CLI',chatgpt:'ChatGPT · Secure MCP Tunnel'};
+  for(const [id,label] of Object.entries(labels))select.add(new Option(label,id));
+  const output=el('pre',''),info=el('p',''),copy=el('button','Copy configuration');
+  function draw(){
+    const agent=select.value, c=view.clients[agent];
+    const quote=s=>"'"+s.replaceAll("'","''")+"'";
+    const executable=[c.command,...c.args].map(quote).join(' ');
+    const windows=/^[a-z]:\\/i.test(c.command);
+    const name='handoffseal-'+view.name.toLowerCase().replace(/[^a-z0-9-]/g,'-').slice(0,30);
+    const prefix=agent==='codex'?'codex mcp add ':agent==='claude'?'claude mcp add --transport stdio ':'';
+    if(prefix){
+      output.textContent=prefix+name+' -- '+executable;
+      info.textContent='Run in '+(windows?'PowerShell':'your terminal')+' from the trusted project, then restart the client. Check the client’s project scope before using it elsewhere.';
+    }else if(agent==='gemini'){
+      output.textContent=JSON.stringify({mcpServers:{[name]:c}},null,2);
+      info.textContent='Merge this entry into the Gemini CLI settings for the trusted project. Keep any other servers.';
+    }else{
+      output.textContent=JSON.stringify(c,null,2);
+      info.textContent='Use these stdio settings with a private Secure MCP Tunnel. Add the tunnel in ChatGPT under Plugins. See INTEGRATIONS.md for setup and account requirements.';
+    }
+    copy.textContent='Copy configuration';
+  }
+  copy.onclick=async()=>{try{await navigator.clipboard.writeText(output.textContent);copy.textContent='Copied'}catch{copy.textContent='Select the text above to copy'}};
+  panel.append(select,info,output,copy,el('p','After connecting, ask the assistant to call handoff_read before working and save progress after each completed step.'));
+  select.onchange=draw;draw();
+}
+
+// An agent may be writing through MCP while this dashboard stays open.
+// Preserve any draft and never replace its optimistic write token.
+setInterval(async()=>{
+  if(!view || document.hidden || dialog.open || stale)return;
+  const before=view;
+  try{
+    const next=await api('read');
+    if(view!==before || dialog.open || stale)return;
+    if(next.token!==before.token){
+      view=next;
+      render();
+    }
+  }catch(e){
+    if(view===before && !dialog.open)error(e);
+  }
+},30000);
