@@ -15,3 +15,15 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
+      - name: Install and exercise the dashboard
+        if: matrix.python == '3.13' && runner.os != 'macOS'
+        run: |
+          python -m pip install playwright==1.55.0
+          python browser_smoke.py
+      - name: Check Windows entry point
+        if: matrix.python == '3.13' && runner.os == 'Windows'
+        shell: cmd
+        run: |
+          set "HANDOFFSEAL_HOME=%RUNNER_TEMP%\seal install"
+          call Install.cmd --no-launch
+          dir /b /ad "%HANDOFFSEAL_HOME%\app-*" || exit /b 1

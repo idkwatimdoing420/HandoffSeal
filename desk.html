@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HandoffSeal · Project desk</title><link rel="stylesheet" href="/desk.css">
+<header><div class="wrap"><strong><i>H</i> HandoffSeal</strong><span>● Local workspace</span></div></header>
+<main class="wrap">
+<div class="heading"><div><small>PROJECT DESK</small><h1 id="name">Opening project…</h1><code id="git"></code></div>
+<div class="actions"><button id="refresh">↻ Refresh</button><button class="primary" id="add">＋ Record update</button></div></div>
+<p role="alert" id="error" hidden></p>
+<section class="hero"><div><small>HANDOFF STATUS</small><h2 id="state">Checking…</h2><div id="block"></div></div>
+<div><small>LATEST CHECKPOINT</small><p id="next"></p><button id="copy">Copy handoff</button></div></section>
+<div id="metrics"></div>
+<nav></nav>
+<section id="panel"></section>
+<footer><div>Local journal · <code id="seal"></code></div><div class="actions"><button id="save">Export bundle</button><button id="load">Restore bundle</button><input type="file" accept=".json" id="file" hidden></div></footer>
+<dialog><form id="form">
+<small>APPEND TO JOURNAL</small><h2>Record update</h2>
+<label>Entry type<select id="kind"></select></label>
+<p id="hint"></p>
+<label>Subject ID<input id="key" required maxlength="80" placeholder="e.g. linux-tests"></label>
+<label>Agent or reviewer ID<input id="agent" required maxlength="80" placeholder="e.g. atlas"></label>
+<label>Outcome<select id="value"></select></label>
+<label>Evidence, decision or next step<input id="note" required maxlength="2000" placeholder="Include a source or reason. Omit secrets."></label>
+<p id="warning" role="alert"></p>
+<div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary">Save update</button></div></form></dialog>
+</main><script src="/desk.js"></script></html>
