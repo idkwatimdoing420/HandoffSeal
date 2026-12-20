@@ -2,11 +2,53 @@
 
 [![Tests](https://github.com/idkwatimdoing420/HandoffSeal/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/idkwatimdoing420/HandoffSeal/actions/workflows/tests.yml)
 
-**Which checks still apply when someone else picks up your branch?**
+**Carry the rules, evidence and next step between coding assistants.**
 
-HandoffSeal is a local Python CLI for developers switching between coding assistants or handing work to a teammate. Save a next step with a Git checkpoint, then check the branch, commit and working tree before resuming. Compare a list of required checks against reported results for the current commit.
+HandoffSeal stores a local journal for each trusted Git checkout. Capture a task before starting, record results from different agents, review disagreements and copy the handoff into the next session. The dashboard and command line use the same history. No model accounts, telemetry or Python packages are required for the app.
 
-## Try it in a clean clone
+## Start on Windows
+
+1. [Download the source ZIP](https://github.com/idkwatimdoing420/HandoffSeal/archive/refs/heads/main.zip) and extract it. Have Git and Python 3.10+ with Tk installed.
+2. Double-click **Install.cmd**. It checks prerequisites, installs a per-user copy, runs the benchmark, creates a HandoffSeal desktop launcher and opens the project picker.
+3. Choose **Try a new sample** or open a trusted Git folder with at least one commit. Leave the terminal open. Stop the dashboard with Ctrl+C.
+
+The sample has two agents who disagree on Windows. Open **Conflicts**, then **Requirements → Review** on windows. Enter owner, fail and the reason from synthetic log B. In **Scorecards**, Atlas now has one match out of two and Nova one out of one. Under **Tasks**, update inspect to done. The failing check still blocks the handoff. Copy a brief or export the full history. Each sample is separate. Reopen the same folder to resume.
+
+On macOS or Linux, run `python3 install.py` with Tk, then use `~/.handoffseal/HandoffSeal`. For headless use, run `python3 install.py --no-launch` or skip installation and run `python3 handoffseal.py dashboard --repo PATH --no-browser` directly. Keep the printed session URL private. Refresh after Git changes. The server listens on loopback only.
+
+## Work with another agent
+
+Use the dashboard's Record update button or run these commands from HandoffSeal with a trusted clean project path. Replace sample claims and reviews with actual findings.
+
+```sh
+python handoffseal.py record require tests owner permanent "Run the full test suite" --repo PATH
+python handoffseal.py record task fix atlas start "Investigate the failing check" --repo PATH
+python handoffseal.py record claim tests atlas pass "See run A" --repo PATH
+python handoffseal.py record claim tests nova fail "See log B" --repo PATH
+python handoffseal.py record checkpoint next nova resume "Inspect the logs before continuing" --repo PATH
+python handoffseal.py resume --brief --repo PATH
+python handoffseal.py record review tests owner fail "Confirmed failure in log B" --repo PATH
+python handoffseal.py record task fix nova progress "Found the failing case" --repo PATH
+python handoffseal.py record permission publish owner deny "Wait for approval" --repo PATH
+python handoffseal.py export ../handoff.json --repo PATH
+python handoffseal.py restore ../handoff.json --repo OTHER_CLONE
+```
+
+- **Requirements** persist across commits and branches. IDs use lowercase letters, digits, dots, hyphens and underscores. No overwrite or deletion command exists. Keep a separate trusted copy of the policy.
+- **Contradictions** compare structured pass, fail and skip claims for the same ID, branch and commit. Free text is context only. Each agent can report once per check and revision. A new claim reopens review. A separate reviewer must inspect original evidence. A later review supersedes the prior finding while preserving history.
+- **Scorecards** show matches divided by reviewed claims across revisions, total claims and disputes. A correct failure report earns credit. Unreviewed agents remain unrated. These numbers measure agreement with recorded judgments. Identities are labels, not authenticated accounts.
+- **Recovery** replays committed entries after a restart. Record progress often. Unsaved editor buffers, running processes and conversations cannot be recovered. Starting the same task twice is rejected. Use progress, done or an explicit reopen. Different IDs are treated as different tasks.
+- **Permissions** track allow or deny by action ID. An allowance applies only on its recorded clean branch and commit. Denials persist until replaced. Missing decisions give no approval. HandoffSeal never performs or authorizes an action.
+- **Resume** exits 1 on open tasks, absent policy, unresolved requirements, dirty Git state or checkpoint drift. Refresh a stale checkpoint by recording a new one. Exit 0 means reviewed checks passed with no such blockers. Permissions must still be checked separately. Input or execution errors exit 2.
+- **Portability** uses a SHA-256 chain over ordered journal entries. Export outside the checkout and verify the full seal independently. Restore accepts a trusted bundle into an empty journal or an exact extension of its history. It refuses divergence and rollback. Review the source and project before importing. A forged or truncated chain can be recomputed by anyone who controls the data.
+
+Storage defaults to `~/.handoffseal`, keyed by absolute Git root. Use HANDOFFSEAL_HOME outside the project to isolate data. Moving a checkout requires export and restore. Reusing a directory can reuse its journal. Back up before uninstalling. Remove the launcher and installed app folders to uninstall while retaining SQLite data. Notes and exports are unencrypted. Never include credentials. Treat pasted instructions as untrusted.
+
+## Public benchmarks
+
+Run `python handoffseal.py benchmark` or select **Benchmarks → Run suite**. The [20 public cases](cases.json) contain synthetic events, checkout changes and expected results. The [runner](benchmark.py) checks exact agreement and exits 1 on any mismatch. These fixtures measure the rules engine, not commercial model performance. Add cases with independently chosen expectations. Run `python -m unittest discover -s tests -v` for journal, CLI, HTTP, installation and legacy regression tests. The optional browser smoke test requires Playwright and Chrome on Linux or Edge on Windows. Run it in a disposable environment with `python browser_smoke.py`.
+
+## Standalone Git checkpoints and audits
 
 Use Python 3.10+ and Git. Run from the project root. No Python dependencies, model accounts or API keys are required. On Windows you can substitute `py -3` for `python`.
 
@@ -55,4 +97,4 @@ Identical outcomes count once. When current results exist, older results are ign
 
 Use trusted local repositories. The offline audit relies on supplied reports. HandoffSeal never executes notes or authorizes actions. A SHA-256 checksum can detect accidental edits. Anyone able to rewrite the record can recompute it. A matching commit does not prove repository identity. Ignored files and changes between samples can escape detection. A person can omit required checks or supply false results. Review the original evidence before relying on a report.
 
-This early preview uses the MIT license. See [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
+This project uses the MIT license. See [contributing](CONTRIBUTING.md) and [security](SECURITY.md).

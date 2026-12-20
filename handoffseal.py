@@ -1,5 +1,6 @@
 """Local, read-only Git checkpoints for AI development handoffs."""
 import argparse
+import sqlite3
 from audit import audit
 from actions import inspect_run, parse
 from http.client import HTTPException
@@ -76,8 +77,12 @@ def main(argv=None):
     live.add_argument('policy', type=Path)
     live.add_argument('run_id', type=int)
     live.add_argument('--repo', default='.')
+    import desk
+    desk.commands(sub)
     args = parser.parse_args(argv)
     try:
+        if args.command not in ('capture','verify','audit','actions'):
+            return desk.run(args)
         if args.command == 'actions':
             policy = parse(args.policy.read_text(encoding='utf-8-sig'))
             state = git_state(args.repo)
@@ -113,9 +118,11 @@ def main(argv=None):
     except HTTPError as exc:
         print(f'GitHub HTTP {exc.code}. Check public access, run ID and rate limits.', file=sys.stderr)
         return 2
-    except (HTTPException, RecursionError, OSError, ValueError, subprocess.CalledProcessError) as exc:
-        print('HandoffSeal failed: ' + type(exc).__name__, file=sys.stderr)
+    except (sqlite3.Error, HTTPException, RecursionError, OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print('HandoffSeal failed: ' + str(exc) if isinstance(exc, ValueError) else type(exc).__name__, file=sys.stderr)
         return 2
 
 if __name__ == '__main__':
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(errors='backslashreplace')
     sys.exit(main())
