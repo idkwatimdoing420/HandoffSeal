@@ -212,36 +212,83 @@ function showRecovery(panel){
     if(!rows.length)area.textContent='No saved copies yet.';
   }).catch(e=>{area.textContent=e.message});
 }
+let selectedClient='claude';
 function showConnections(panel){
   const select=el('select','');
   select.setAttribute('aria-label','AI client');
-  const labels={claude:'Claude Code',codex:'Codex',gemini:'Gemini CLI',chatgpt:'ChatGPT · Secure MCP Tunnel'};
+  const labels={claude:'Claude Code',codex:'Codex CLI',gemini:'Gemini CLI',chatgpt:'ChatGPT · Secure MCP Tunnel'};
+  const guides={claude:'https://code.claude.com/docs/en/quickstart',codex:'https://developers.openai.com/codex/cli/',gemini:'https://geminicli.com/docs/get-started/installation/',chatgpt:'https://developers.openai.com/api/docs/guides/secure-mcp-tunnels'};
   for(const [id,label] of Object.entries(labels))select.add(new Option(label,id));
-  const output=el('pre',''),info=el('p',''),copy=el('button','Copy configuration');
-  function draw(){
-    const agent=select.value, c=view.clients[agent];
-    const quote=s=>"'"+s.replaceAll("'","''")+"'";
-    const executable=[c.command,...c.args].map(quote).join(' ');
-    const windows=/^[a-z]:\\/i.test(c.command);
-    const name='handoffseal-'+view.name.toLowerCase().replace(/[^a-z0-9-]/g,'-').slice(0,30);
-    const prefix=agent==='codex'?'codex mcp add ':agent==='claude'?'claude mcp add --transport stdio ':'';
-    if(prefix){
-      output.textContent=prefix+name+' -- '+executable;
-      info.textContent='Run in '+(windows?'PowerShell':'your terminal')+' from the trusted project, then restart the client. Check the client’s project scope before using it elsewhere.';
-    }else if(agent==='gemini'){
-      output.textContent=JSON.stringify({mcpServers:{[name]:c}},null,2);
-      info.textContent='Merge this entry into the Gemini CLI settings for the trusted project. Keep any other servers.';
-    }else{
-      output.textContent=JSON.stringify(c,null,2);
-      info.textContent='Use these stdio settings with a private Secure MCP Tunnel. Add the tunnel in ChatGPT under Plugins. See INTEGRATIONS.md for setup and account requirements.';
-    }
-    copy.textContent='Copy configuration';
+  select.value=selectedClient;
+  const status=el('div','Checking local tools…'),steps=el('div',''),scan=el('button','Check again');
+  const check=el('button','Test local bridge'),result=el('p','');
+  status.setAttribute('aria-live','polite');
+  result.setAttribute('role','status');
+  let data;
+  const quote=s=>"'"+s.replaceAll("'","''")+"'";
+  function copy(label,text){
+    const btn=el('button',label);
+    btn.onclick=async()=>{try{await navigator.clipboard.writeText(text);btn.textContent='Copied'}catch{btn.textContent='Select the text above to copy'}};
+    return btn;
   }
-  copy.onclick=async()=>{try{await navigator.clipboard.writeText(output.textContent);copy.textContent='Copied'}catch{copy.textContent='Select the text above to copy'}};
-  panel.append(select,info,output,copy,el('p','After connecting, ask the assistant to call handoff_read before working and save progress after each completed step.'));
-  select.onchange=draw;draw();
+  function draw(){
+    if(!data)return;
+    const agent=select.value, c=view.clients[agent], d=data.profiles[agent], windows=data.windows;
+    const name='handoffseal-'+data.key;
+    const time=d.read?new Date(d.read.time).toLocaleString():'';
+    status.replaceChildren(el('p',data.project),el('b',d.path?'Found '+d.program:d.program+' not found on this computer'),
+      el('p',d.path||'Check installation or restart HandoffSeal after changing PATH.'),
+      el('b',d.read?'Last handoff served · '+time:'No client read recorded'),
+      el('p',d.read?'Journal '+d.read.seal.slice(0,14)+(d.read.seal===view.seal?' · latest journal':' · older journal')+' · Local activity under this profile does not confirm an account is online.':'A successful client request will appear here. Local tests are listed separately.'));
+    steps.replaceChildren();
+    if(view.name.startsWith('sample-'))steps.append(el('p','This is a practice project. Use Switch project in the desktop window before connecting your real work.','notice'));
+    const guide=el('a',agent==='chatgpt'?'Open tunnel setup guide':'Open official installation guide');
+    guide.href=guides[agent];guide.target='_blank';guide.rel='noopener noreferrer';
+    steps.append(el('h3','1 · Prepare '+labels[agent]),guide);
+    if(!d.path && agent!=='chatgpt' && windows){
+      const install=agent==='claude'?(data.winget?'winget install --id Anthropic.ClaudeCode -e':''):
+        data.npm?'npm.cmd install -g '+(agent==='codex'?'@openai/codex':'@google/gemini-cli'):
+        data.winget?'winget install --id OpenJS.NodeJS.LTS -e':'';
+      if(install){
+        steps.append(el('p',install.includes('NodeJS')?'Install Node.js LTS first. Restart PowerShell and HandoffSeal, then check again for the client install command.':'Run in PowerShell, then sign in to the client and restart HandoffSeal.'),
+          el('pre',install),copy('Copy install command',install));
+      }
+    }
+    steps.append(el('h3','2 · Connect this project'));
+    let command;
+    if(agent==='chatgpt'){
+      steps.append(el('p','Use this stdio command and argument array with an authorized Secure MCP Tunnel. Select the tunnel when adding a custom MCP server in ChatGPT. Keep credentials out of this dashboard.'));
+      command=JSON.stringify(c,null,2);
+    }else{
+      const cd=(windows?'Set-Location -LiteralPath ':'cd ')+quote(data.project);
+      const args=[...c.args];
+      const prefix={codex:'codex mcp add ',claude:'claude mcp add --scope local --transport stdio ',gemini:'gemini mcp add --scope project '}[agent];
+      const program=windows&&d.path&&d.path.toLowerCase().endsWith('.cmd')?prefix.replace(agent,agent+'.cmd'):prefix;
+      if(agent==='gemini')args.unshift('--');
+      command=cd+' && '+program+name+(agent==='gemini'?' ':' -- ')+[c.command,...args].map(quote).join(' ');
+      if(windows)command='& { $ErrorActionPreference = "Stop"; '+cd+'; '+program+name+(agent==='gemini'?' ':' -- ')+[c.command,...args].map(quote).join(' ')+' }';
+      steps.append(el('p','Run in '+(windows?'PowerShell':'a terminal')+' after installation. Restart the client. '+({claude:'Claude uses local project scope.',gemini:'Gemini saves project settings. Keep local paths out of commits.',codex:'Codex may share this server across projects. Only register if that access is appropriate.'})[agent]));
+    }
+    const prompt='Use the HandoffSeal server for '+view.name+'. Call handoff_read and report the project name, history seal and open tasks. Do not change anything.';
+    steps.append(el('pre',command),copy('Copy configuration',command),el('h3','3 · Confirm from the client'),el('p',prompt),copy('Copy verification prompt',prompt),el('p','Send the prompt in your chosen client, then click Check again. Compare the returned seal with the journal shown here.'));
+  }
+  async function loadStatus(){
+    scan.disabled=true;
+    try{data=await api('connections');draw()}
+    catch(e){status.textContent=e.message;steps.replaceChildren();data=null}
+    finally{scan.disabled=false}
+  }
+  select.onchange=()=>{selectedClient=select.value;result.textContent='';draw()};
+  scan.onclick=loadStatus;
+  check.onclick=async()=>{
+    check.disabled=true;select.disabled=true;result.textContent='Testing local MCP…';
+    try{await api('check-bridge',{agent:select.value});result.textContent='Local bridge passed. Confirm the client separately in step 3.'}
+    catch(e){result.textContent=e.message}
+    finally{check.disabled=false;select.disabled=false}
+  };
+  panel.append(select,status,scan,check,result,steps);
+  loadStatus();
 }
-
 // An agent may be writing through MCP while this dashboard stays open.
 // Preserve any draft and never replace its optimistic write token.
 setInterval(async()=>{

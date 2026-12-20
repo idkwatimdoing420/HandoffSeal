@@ -79,3 +79,11 @@ Use the `hook --repo PATH` command as an optional client command hook. It reads 
 ```
 
 Other recognized events are Stop, StopFailure, AfterAgent and SessionEnd. For a usage monitor, send a percentage as `{"used_percent":85}` or `{"context_window":{"used_percentage":85}}`. The default threshold is 80 percent. Gemini AfterModel events can use `--budget 100000` for a user-chosen context budget, comparing the model response's totalTokenCount to that budget. This is a context estimate. It cannot predict a subscription reset or capture work never recorded. For another signal choose `--threshold 90`. Hooks do not open transcripts or execute journal text.
+
+## Check your connection
+
+Open **Connections** in the current project. The selected profile shows whether the desktop process can find a command on PATH or in common user locations. An installed desktop chat app may have no CLI. Restart HandoffSeal after installing new software. The ChatGPT check looks for the tunnel client on this machine, which may run on a different host.
+
+**Test local bridge** starts HandoffSeal's own CLI, requests the tool list and reads the local handoff. It never launches a provider, sends notes over the network or counts as a client connection. **Copy verification prompt** gives the client a read-only request. After sending it in the client, choose **Check again**. Look for a new time and compare the returned seal with your project.
+
+The last successful read time and journal seal live in the local project database, separate from exported evidence. Any local MCP process using that profile can produce this record. It does not authenticate a provider, prove a user is signed in or indicate a persistent connection. No passwords or provider tokens are needed by the dashboard.

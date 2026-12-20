@@ -45,3 +45,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
 details,.trend{padding:15px 0;border-bottom:1px solid #e4ebf1}
 summary{cursor:pointer;font-weight:600}
 progress{width:100%;height:12px;accent-color:#087363}
+#panel h3{margin-top:18px}
+#panel a{color:#006952;text-underline-offset:3px}
+#panel button+button{margin-left:6px}
+#panel [role=status]{margin-top:10px;color:#066554}
