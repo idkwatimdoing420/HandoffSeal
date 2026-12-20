@@ -241,3 +241,20 @@ function showConnections(panel){
   panel.append(select,info,output,copy,el('p','After connecting, ask the assistant to call handoff_read before working and save progress after each completed step.'));
   select.onchange=draw;draw();
 }
+
+// An agent may be writing through MCP while this dashboard stays open.
+// Preserve any draft and never replace its optimistic write token.
+setInterval(async()=>{
+  if(!view || document.hidden || dialog.open || stale)return;
+  const before=view;
+  try{
+    const next=await api('read');
+    if(view!==before || dialog.open || stale)return;
+    if(next.token!==before.token){
+      view=next;
+      render();
+    }
+  }catch(e){
+    if(view===before && !dialog.open)error(e);
+  }
+},30000);
