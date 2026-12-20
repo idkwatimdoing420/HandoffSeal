@@ -13,13 +13,13 @@ button,select,input{border:1px solid #d6dee8;border-radius:9px;background:white;
 button{font-weight:600;font-size:14px;cursor:pointer}
 button:hover{border-color:#158576;color:#087263}
 .primary,.primary:hover{color:white;background:#087366}
-section,#metrics>div,dialog{background:white;border:1px solid #dce2eb;border-radius:16px;padding:25px}
+section,#metrics>button,dialog{background:white;border:1px solid #dce2eb;border-radius:16px;padding:25px}
 .hero,#metrics{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .hero{background:#112940;color:white;border:0;padding:30px}
 .hero small{color:#80e1cf}.hero p,#block{color:#e0eaf2}.hero h2{font-size:28px;margin-top:6px}
 .hero button{margin-top:8px;background:#254059;color:white;border:0}
 #metrics{grid-template-columns:repeat(4,1fr);margin:18px 0}
-#metrics>div{padding:17px 22px}b.number{font-size:28px;display:block}
+#metrics>button{padding:17px 22px}b.number{font-size:28px;display:block}
 nav{justify-content:flex-start;gap:3px;margin:24px 0 12px}
 nav button{background:none;border:0;color:#53657c}
 nav button.active{background:#d9efeb;color:#075e54}
@@ -32,4 +32,10 @@ dialog{width:min(460px,95%);color:inherit}dialog::backdrop{background:#10243f80}
 label{font-size:14px;font-weight:600;display:block;margin:12px 0}
 select,input{display:block;width:100%;margin-top:4px;font-weight:400}form p{font-size:14px}
 [role=alert]{color:#af3321}*{overflow-wrap:anywhere;min-width:0}
-@media(max-width:700px){.hero{grid-template-columns:1fr}#metrics{grid-template-columns:1fr 1fr;gap:9px}section,.hero,#metrics>div{padding:16px}nav button{padding:7px}header span{font-size:11px}h1{font-size:27px}}
+@media(max-width:700px){.hero{grid-template-columns:1fr}#metrics{grid-template-columns:1fr 1fr;gap:9px}section,.hero,#metrics>button{padding:16px}nav button{padding:7px}header span{font-size:11px}h1{font-size:27px}}
+
+[hidden]{display:none!important}
+#metrics>button{text-align:left}
+#metrics>button:hover{border-color:#087366}
+button:disabled{opacity:.55;cursor:not-allowed}
+#error{background:#fff0ed;padding:14px;border-radius:8px}

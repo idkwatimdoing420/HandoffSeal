@@ -9,8 +9,10 @@ HandoffSeal stores a local journal for each trusted Git checkout. Capture a task
 ## Start on Windows
 
 1. [Download the source ZIP](https://github.com/idkwatimdoing420/HandoffSeal/archive/refs/heads/main.zip) and extract it. Have Git and Python 3.10+ with Tk installed.
-2. Double-click **Install.cmd**. It checks prerequisites, installs a per-user copy, runs the benchmark, creates a HandoffSeal desktop launcher and opens the project picker.
-3. Choose **Try a new sample** or open a trusted Git folder with at least one commit. Leave the terminal open. Stop the dashboard with Ctrl+C.
+2. Double-click **install.py** (Python File) or **Install.cmd**. It checks prerequisites, installs a per-user copy, runs the benchmark, creates a HandoffSeal desktop launcher and opens the project picker.
+3. Choose **Try a new sample** or open a trusted Git folder with at least one commit. On Windows keep the HandoffSeal window open or minimized. Use Open dashboard to return. After stopping, launch again and select the saved sample with the matching name and journal ID and click **Resume selected sample**, or choose the same trusted project. Use the new browser tab. For the terminal dashboard keep the terminal open and stop with Ctrl+C.
+
+The picker lists samples by entry count, then by update time. Match the short journal ID shown at the bottom of the dashboard. **Try a new sample** creates a separate history. If a journal is unavailable, check your local backup before continuing. When the dashboard disconnects, try Refresh. If the server stopped, reopen the project in a new tab and check History before repeating a save.
 
 The sample has two agents who disagree on Windows. Open **Conflicts**, then **Requirements → Review** on windows. Enter owner, fail and the reason from synthetic log B. In **Scorecards**, Atlas now has one match out of two and Nova one out of one. Under **Tasks**, update inspect to done. The failing check still blocks the handoff. Copy a brief or export the full history. Each sample is separate. Reopen the same folder to resume.
 

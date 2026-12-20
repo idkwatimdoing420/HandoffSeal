@@ -74,6 +74,23 @@ def smoke():
             for tab in ('History','Requirements','Scorecards','Benchmarks'):
                 click(tab)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),tab
+            page.locator('#metrics button').last.click()
+            assert 'Scorecards' in page.inner_text('#panel')
+            page.context.set_offline(True)
+            click('Refresh')
+            page.wait_for_selector('#error:visible',timeout=5000)
+            assert 'Cannot reach HandoffSeal' in page.inner_text('#error')
+            assert page.is_disabled('#add')
+            click('Benchmarks')
+            click('Run suite')
+            page.wait_for_selector('text=Run suite')
+            page.context.set_offline(False)
+            click('Refresh')
+            page.wait_for_selector('#add:enabled')
+            click('Run suite')
+            page.wait_for_selector('text=20 / 20 passed')
+            click('Record update')
+            click('Cancel')
             assert not errors,errors
             print('Browser workflow passed')
         finally:

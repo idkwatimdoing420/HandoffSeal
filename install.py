@@ -66,9 +66,33 @@ def sample(home):
     return repo
 
 
+def saved_samples(home):
+    """Preview local journal IDs without opening projects or creating databases."""
+    import sqlite3
+    from contextlib import closing
+    from handoffseal import digest
+    rows = []
+    for path in home.glob('sample-*'):
+        if path.is_symlink() or path.resolve() != home.resolve()/path.name or not (path/'.git').is_dir():
+            continue
+        db = home / (digest(os.path.normcase(str(path.resolve()))) + '.sqlite3')
+        count, modified, detail = -1, 0, 'Journal unavailable'
+        if db.is_file() and not db.is_symlink():
+            try:
+                with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=0.2)) as conn:
+                    last = conn.execute('SELECT id, seal FROM journal ORDER BY id DESC LIMIT 1').fetchone()
+                if last and isinstance(last[0],int) and isinstance(last[1],str):
+                    count, modified = last[0], db.stat().st_mtime_ns
+                    detail = f'{count} entries  |  {last[1][:14]}'
+            except (OSError, sqlite3.Error):
+                pass
+        rows.append((count,modified,path,f'{path.name}  |  {detail}'))
+    return [(p,label) for _,_,p,label in sorted(rows,reverse=True)]
+
+
 def pick(home):
     import tkinter as tk
-    from tkinter import filedialog
+    from tkinter import filedialog, messagebox
     root = tk.Tk()
     root.title('HandoffSeal')
     root.resizable(False, False)
@@ -80,12 +104,76 @@ def pick(home):
             root.destroy()
     tk.Label(root,text='HandoffSeal',font=('Arial',20,'bold')).pack(padx=60,pady=15)
     tk.Button(root,text='Open trusted Git project',width=32,command=select).pack(pady=6)
+    previous = saved_samples(home)
+    if previous:
+        tk.Label(root,text='Saved samples  •  Select a journal to resume').pack(pady=5)
+        frame = tk.Frame(root)
+        frame.pack(padx=18,fill='x')
+        scroll = tk.Scrollbar(frame)
+        scroll.pack(side='right',fill='y')
+        items = tk.Listbox(frame,width=58,height=min(7,len(previous)),exportselection=False,
+                           yscrollcommand=scroll.set,activestyle='dotbox')
+        items.pack(side='left',fill='both',expand=True)
+        scroll.config(command=items.yview)
+        for path, label in previous:
+            items.insert('end',label)
+        items.selection_set(0)
+        def resume(event=None):
+            if items.curselection():
+                path, label = previous[items.curselection()[0]]
+                if label.endswith('Journal unavailable'):
+                    messagebox.showerror('HandoffSeal', 'Journal unavailable. Check the local journal or a trusted backup before resuming.')
+                    return
+                chosen.append(str(path))
+                root.destroy()
+        items.bind('<Double-Button-1>',resume)
+        items.bind('<Return>',resume)
+        tk.Button(root,text='Resume selected sample',width=32,command=resume).pack(pady=6)
     tk.Button(root,text='Try a new sample',width=32,command=lambda:select(True)).pack(pady=6)
-    tk.Label(root,text='Keep the terminal open while using the dashboard.').pack(padx=24,pady=16)
+    tk.Label(root,text='Keep HandoffSeal running while using the dashboard.').pack(padx=24,pady=16)
     root.mainloop()
     if not chosen:
         return None
     return sample(home) if chosen[0]=='demo' else chosen[0]
+
+
+def window(home):
+    import tkinter as tk
+    from tkinter import messagebox
+    import threading
+    import webbrowser
+    from desk import server
+    from continuity import transact
+    try:
+        repo = pick(home)
+        if not repo:
+            return
+        transact(repo)
+        with server(repo) as app:
+            root = tk.Tk()
+            root.title('HandoffSeal')
+            tk.Label(root,text='Dashboard running',font=('Arial',16,'bold')).pack(padx=48,pady=12)
+            tk.Label(root,text=Path(repo).name,wraplength=340).pack()
+            tk.Label(root,text='You can minimize this window. Closing it stops the dashboard.').pack(padx=18,pady=10)
+            def show():
+                if not webbrowser.open(app.url):
+                    messagebox.showerror('HandoffSeal','Set a default web browser and try again.')
+            def stop():
+                if messagebox.askyesno('HandoffSeal','Stop this dashboard? Open tabs will disconnect.'):
+                    root.destroy()
+            root.protocol('WM_DELETE_WINDOW',stop)
+            tk.Button(root,text='Open dashboard',command=show,width=24).pack(pady=6)
+            tk.Button(root,text='Stop dashboard',command=stop,width=24).pack(pady=10)
+            thread = threading.Thread(target=app.serve_forever,daemon=True)
+            thread.start()
+            try:
+                root.after(150,show)
+                root.mainloop()
+            finally:
+                app.shutdown()
+                thread.join()
+    except Exception as exc:
+        messagebox.showerror('HandoffSeal',str(exc))
 
 
 if __name__ == '__main__':
@@ -93,7 +181,12 @@ if __name__ == '__main__':
     if '--help' in sys.argv:
         print('install.py [--no-launch] or install.py --launch [REPO]')
         sys.exit()
-    if '--launch' in sys.argv:
+    if '--window' in sys.argv:
+        window(home)
+    elif os.name == 'nt' and sys.argv[1:] == ['--launch']:
+        subprocess.Popen([sys.executable,str(HERE/'install.py'),'--window'],
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+    elif '--launch' in sys.argv:
         repo = sys.argv[2] if len(sys.argv)>2 else pick(home)
         if repo:
             sys.exit(subprocess.call([sys.executable,str(HERE/'handoffseal.py'),'dashboard','--repo',repo]))
