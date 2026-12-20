@@ -18,7 +18,13 @@ function el(tag,content,cls){
   return node;
 }
 async function api(op,extra={}){
-  const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Session':secret},body:JSON.stringify({op,...extra})});
+  let res;
+  try{res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Session':secret},body:JSON.stringify({op,...extra}),signal:AbortSignal.timeout(20000)})}
+  catch{
+    const err=new Error('Cannot reach HandoffSeal. Click Refresh to retry. If the server stopped, reopen HandoffSeal, select the same project or sample and use the new tab. Check History before repeating a save.');
+    err.disconnected=true;
+    throw err;
+  }
   const data=await res.json();
   if(!res.ok) throw Error(data.error);
   return data;
@@ -27,10 +33,19 @@ function error(e){
   stale=true;
   $('error').hidden=false;
   $('error').textContent=e.message;
+  $('connection').textContent=e.disconnected?'Disconnected':'Refresh required';
+  $('error').scrollIntoView({block:'center'});
+  lockEdits();
   $('state').textContent='Refresh required';
 }
 async function refresh(){
   try{view=await api('read');stale=false;render()}catch(e){error(e)}
+}
+function lockEdits(){
+  document.querySelectorAll('#add,#load,#panel .row button').forEach(button=>{
+    button.disabled=stale;
+    button.title=stale?'Refresh the project before editing':'';
+  });
 }
 function openForm(kind='require',key=''){
   if(stale)return;
@@ -61,6 +76,7 @@ const describe=r=>r.agent+' · '+r.value+' — '+r.note;
 function render(){
   if(!view)return;
   $('error').hidden=!stale;
+  if(!stale)$('connection').textContent='Connected locally';
   $('name').textContent=view.name;
   $('git').textContent=view.git.branch+'  /  '+view.git.head.slice(0,10)+'  /  '+(view.git.dirty?'dirty':'clean');
   $('state').textContent=stale?'Refresh required':view.blocked?'Needs attention':'Reviewed checks pass';
@@ -70,7 +86,10 @@ function render(){
   const rules=Object.values(view.requirements);
   $('metrics').replaceChildren();
   for(const [name,value] of Object.entries({'Checks passed':rules.filter(x=>x.status==='PASS').length+' / '+rules.length,'Open tasks':view.pending.length,'Disputes¹':view.conflicts.filter(c=>!c.resolution).length,'Agents':Object.keys(view.scores).length})){
-    const box=el('div','');box.append(el('small',name.toUpperCase()),el('b',value,'number'));$('metrics').append(box);
+    const box=el('button','');
+    const target={'Checks passed':'Requirements','Open tasks':'Tasks','Disputes¹':'Conflicts','Agents':'Scorecards'}[name];
+    box.title='View '+target;
+    box.onclick=()=>{page=target;render();$('panel').scrollIntoView()};box.append(el('small',name.toUpperCase()),el('b',value,'number'));$('metrics').append(box);
   }
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.textContent===page));
   const panel=$('panel');
@@ -95,10 +114,17 @@ function render(){
   if(page==='History')for(const r of [...view.history].reverse())row(r.kind+' / '+r.key,describe(r)+'\n'+r.time+' · '+r.git.branch+' / '+r.git.head.slice(0,9)+(r.git.dirty?' · dirty':''),r.value);
   if(page==='Benchmarks'){
     const run=el('button','Run suite');panel.append(run);
-    run.onclick=async()=>{try{bench=await api('benchmark');render()}catch(e){error(e)}};
+    run.onclick=async()=>{
+      run.disabled=true;run.textContent='Running…';
+      try{bench=await api('benchmark');if(stale)await refresh();render()}
+      catch(e){error(e)}
+      finally{run.disabled=false;run.textContent='Run suite'}
+    };
+    if(bench)panel.append(el('h3',bench.cases.filter(c=>c.passed).length+' / '+bench.cases.length+' passed'));
     if(bench)for(const c of bench.cases)row(c.name,c.passed?'Matched expected result':JSON.stringify(c),c.passed?'PASS':'FAIL');
   }
   if(panel.children.length===2)row('No entries yet','Use Record update to add a journal entry.');
+  lockEdits();
 }
 for(const [id,[label]] of Object.entries(types))$('kind').add(new Option(label,id));
 for(const label of ['Requirements','Tasks','Conflicts','Scorecards','Permissions','History','Benchmarks']){
@@ -117,14 +143,14 @@ $('form').onsubmit=async e=>{
     view=await api('record',{entry,token:view.token});
     page=({task:'Tasks',permission:'Permissions',checkpoint:'History'})[entry.kind]||'Requirements';
     dialog.close();render();
-  }catch(err){$('warning').textContent=err.message;if(err.message.includes('Refresh'))error(err)}
+  }catch(err){$('warning').textContent=err.message;if(err.disconnected||err.message.includes('Refresh'))error(err)}
 };
 $('copy').onclick=async()=>{
   try{view=await api('read');stale=false;render();await navigator.clipboard.writeText(view.brief);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy handoff',1700)}catch(e){error(e)}
 };
 $('save').onclick=async()=>{
   try{
-    view=await api('read');render();
+    view=await api('read');stale=false;render();
     const a=el('a','');
     a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'handoffseal/1',events:view.history,seal:view.seal},null,2)],{type:'application/json'}));
     a.download='handoff-'+view.seal.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
@@ -136,4 +162,5 @@ $('file').onchange=async e=>{
   if(!file||!confirm('Append trusted history from '+file.name+'? Check the source and seal first.'))return;
   try{view=await api('restore',{bundle:JSON.parse(await file.text()),token:view.token});render()}catch(err){error(err)}
 };
+lockEdits();
 refresh();
