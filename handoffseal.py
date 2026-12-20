@@ -1,6 +1,9 @@
 """Local, read-only Git checkpoints for AI development handoffs."""
 import argparse
 from audit import audit
+from actions import inspect_run, parse
+from http.client import HTTPException
+from urllib.error import HTTPError
 import hashlib
 import json
 import subprocess
@@ -69,11 +72,26 @@ def main(argv=None):
     review = sub.add_parser('audit', help='Compare reported checks to a clean checkout')
     review.add_argument('evidence', type=Path)
     review.add_argument('--repo', default='.')
+    live = sub.add_parser('actions', help='Read a public GitHub Actions push run')
+    live.add_argument('policy', type=Path)
+    live.add_argument('run_id', type=int)
+    live.add_argument('--repo', default='.')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'actions':
+            policy = parse(args.policy.read_text(encoding='utf-8-sig'))
+            state = git_state(args.repo)
+            report = inspect_run(policy, args.run_id, state['head'])
+            if state['dirty']:
+                report['issues'].append('DIRTY')
+            if git_state(args.repo) != state:
+                report['issues'].append('CHECKOUT_CHANGED')
+            report['blocked'] = bool(report['issues'])
+            print(json.dumps(report, indent=2))
+            return int(report['blocked'])
         if args.command == 'audit':
             state = git_state(args.repo)
-            report = audit(json.loads(args.evidence.read_text(encoding='utf-8-sig')), state['head'])
+            report = audit(parse(args.evidence.read_text(encoding='utf-8-sig')), state['head'])
             blocked = state['dirty'] or git_state(args.repo) != state or set(report.values()) != {'PASS'}
             print(json.dumps({'git': state, 'reported': report, 'blocked': blocked}, indent=2))
             return int(blocked)
@@ -84,7 +102,7 @@ def main(argv=None):
                 f.write('\n')
             print('Checkpoint saved. Review before sharing.')
             return 0
-        record = json.loads(args.checkpoint.read_text(encoding='utf-8'))
+        record = parse(args.checkpoint.read_text(encoding='utf-8'))
         mismatches = compare(record, args.repo)
         if mismatches:
             print('NOT VERIFIED: ' + ', '.join(mismatches), file=sys.stderr)
@@ -92,7 +110,10 @@ def main(argv=None):
         print('Verified: checksum and clean Git state match.')
         print('Next step: ' + json.dumps(record['payload']['next_step'], ensure_ascii=True))
         return 0
-    except (RecursionError, OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except HTTPError as exc:
+        print(f'GitHub HTTP {exc.code}. Check public access, run ID and rate limits.', file=sys.stderr)
+        return 2
+    except (HTTPException, RecursionError, OSError, ValueError, subprocess.CalledProcessError) as exc:
         print('HandoffSeal failed: ' + type(exc).__name__, file=sys.stderr)
         return 2
 
