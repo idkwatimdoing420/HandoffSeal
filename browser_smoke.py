@@ -43,6 +43,15 @@ def smoke():
             page.wait_for_selector('dialog',state='hidden')
             click('Scorecards')
             assert '50%' in page.inner_text('#panel') and '100%' in page.inner_text('#panel')
+            click('Trends')
+            assert '50%' in page.inner_text('#panel')
+            click('Recovery')
+            page.locator('details summary').first.click()
+            assert 'Run the Linux suite' in page.inner_text('#panel')
+            click('Connections')
+            for client in ['codex','gemini','chatgpt','claude']:
+                page.select_option('#panel select',client)
+                assert client in page.inner_text('#panel pre')
             click('Tasks')
             click('Update')
             page.fill('#agent','owner')
@@ -71,7 +80,7 @@ def smoke():
             page.wait_for_selector('text=Explicit reopen')
             assert page.locator('.good').count()==20
             page.set_viewport_size({'width':375,'height':820})
-            for tab in ('History','Requirements','Scorecards','Benchmarks'):
+            for tab in ('History','Requirements','Scorecards','Trends','Recovery','Connections','Benchmarks'):
                 click(tab)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),tab
             page.locator('#metrics button').last.click()

@@ -6,7 +6,19 @@
 
 HandoffSeal stores a local journal for each trusted Git checkout. Capture a task before starting, record results from different agents, review disagreements and copy the handoff into the next session. The dashboard and command line use the same history. No model accounts, telemetry or Python packages are required for the app.
 
-## Start on Windows
+## Desktop and assistant connections
+
+The Windows x64 setup package includes Python and Tk. Install Git for Windows first. Run HandoffSeal-Setup.exe and open **HandoffSeal Desktop**. Upgrading keeps the journals in your user folder. An unsigned installer may be blocked by device policy. Use the source installer below if needed. The Windows build job on [Tests](https://github.com/idkwatimdoing420/HandoffSeal/actions/workflows/tests.yml?query=branch%3Amain) produces the installer and checksum as a downloadable artifact for signed-in users.
+
+* **Recent projects** opens trusted roots. **Switch project** disconnects the current tab and returns to the picker. Forget removes a shortcut while retaining data.
+* **Connections** prepares per-project MCP settings. Follow [the integration guide](INTEGRATIONS.md) to connect Claude Code, Codex, Gemini CLI or ChatGPT through a private tunnel.
+* **Recovery** shows up to 12 automatic handoffs. Each journal change saves one atomically and the running server checks Git every minute. Reopen the same project after interruption. Back up using Export bundle. Automatic copies share the database and are regenerated on import.
+* **Requirements** flags registered IDs missing from a checkpoint note. Every automatic brief includes all rules. This text check flags omissions even when someone uses a synonym. Passing still requires independent evidence.
+* **Trends** compares agent agreement by UTC claim month with the latest valid reviews. Corrections can change historical scores. A change is measured in percentage points from the prior month with project claims.
+
+The CLI also supports `projects add PATH`, `projects status`, `projects remove PATH`, `compare --repo PATH --from 2026-01 --to 2026-12`, `snapshot --repo PATH --previous 0` and `coverage --repo PATH` with a draft on standard input. Coverage exits 1 for missing IDs, missing policy or unresolved requirements. A missing ID in a note alone does not invalidate a reviewed pass. Use the newest brief before continuing.
+
+## Install from source on Windows
 
 1. [Download the source ZIP](https://github.com/idkwatimdoing420/HandoffSeal/archive/refs/heads/main.zip) and extract it. Have Git and Python 3.10+ with Tk installed.
 2. Double-click **install.py** (Python File) or **Install.cmd**. It checks prerequisites, installs a per-user copy, runs the benchmark, creates a HandoffSeal desktop launcher and opens the project picker.

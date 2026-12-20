@@ -79,8 +79,19 @@ def main(argv=None):
     live.add_argument('--repo', default='.')
     import desk
     desk.commands(sub)
+    import automation, integrations, performance, projects
+    for extension in (automation, integrations, performance, projects):
+        extension.commands(sub)
     args = parser.parse_args(argv)
     try:
+        if args.command in ('snapshot','coverage','watch','hook'):
+            return automation.run(args)
+        if args.command in ('mcp','mcp-config'):
+            return integrations.run(args)
+        if args.command=='compare':
+            return performance.run(args)
+        if args.command=='projects':
+            return projects.run(args)
         if args.command not in ('capture','verify','audit','actions'):
             return desk.run(args)
         if args.command == 'actions':
