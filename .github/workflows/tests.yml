@@ -54,7 +54,9 @@ jobs:
           $setup = Start-Process ./dist/HandoffSeal-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)" }
           python windows/smoke.py
+          if ($LASTEXITCODE -ne 0) { throw 'Installed application checks failed' }
           python windows/bootstrap_smoke.py
+          if ($LASTEXITCODE -ne 0) { throw 'Open-or-install launcher checks failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: HandoffSeal-Windows-x64
