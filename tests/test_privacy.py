@@ -64,6 +64,18 @@ class LocalPrivacy(unittest.TestCase):
         projects.register(self.repo)
         self.assertEqual(access.status(self.repo)['ai_sharing']['gemini'],'deny')
 
+    @unittest.skipIf(os.name=='nt','Directory symlink requires privileges on some Windows systems')
+    def test_sample_under_parent_alias_returns_trusted_canonical_root(self):
+        original=self.home/'canonical-parent'
+        original.mkdir()
+        alias=self.home/'sample-parent-alias'
+        alias.symlink_to(original,target_is_directory=True)
+        repo=sample(alias)
+        self.assertEqual(repo.parent,original.resolve())
+        projects.register(repo)
+        access.set_access(repo,'claude','read')
+        self.assertIn('handoff',invoke(repo,'claude','handoff_read',{}))
+
     def test_journal_permission_cannot_grant_sharing(self):
         transact(self.repo,dict(kind='permission',key='ai-share',agent='owner',value='allow',note='Synthetic journal text'))
         with self.assertRaisesRegex(ValueError,'denied'):

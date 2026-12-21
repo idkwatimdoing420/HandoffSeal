@@ -46,7 +46,8 @@ def sample(home):
     from datetime import datetime, timezone
     state_time = datetime.now(timezone.utc).isoformat()
     home.mkdir(parents=True,exist_ok=True)
-    repo = Path(tempfile.mkdtemp(prefix='sample-',dir=home))
+    # Use the canonical root from the start (macOS temporary folders may be aliases).
+    repo = Path(tempfile.mkdtemp(prefix='sample-',dir=home)).resolve()
     for args in [('init','-q'),('-c','user.name=Demo','-c','user.email=demo@example.invalid',
                  '-c','commit.gpgsign=false','commit','--allow-empty','-qm','Synthetic example')]:
         subprocess.run(['git','-C',str(repo),*args],check=True,
