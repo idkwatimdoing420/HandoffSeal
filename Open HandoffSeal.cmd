@@ -38,7 +38,12 @@ try {
     Invoke-WebRequest -UseBasicParsing -Uri ($base + 'HandoffSeal-Setup.sha256') -OutFile $checksum -TimeoutSec 30
     $expected = ([IO.File]::ReadAllText($checksum)).Trim()
     if ($expected -notmatch '^[a-fA-F0-9]{64}$') { throw 'The release checksum is invalid. No installer was started.' }
-    $actual = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [IO.File]::OpenRead($installer)
+        try { $actual = [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '') }
+        finally { $stream.Dispose() }
+    } finally { $hash.Dispose() }
     if ($actual -ne $expected) { throw 'The download did not match its release checksum. Try again. No installer was started.' }
     Write-Host 'Opening setup. Finish setup to open HandoffSeal.'
     $process = Start-Process -FilePath $installer -Wait -PassThru
