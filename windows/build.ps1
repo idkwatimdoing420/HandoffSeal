@@ -14,3 +14,5 @@ if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }
 & $compiler /Qp windows/setup.iss
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup build failed' }
 (Get-FileHash dist/HandoffSeal-Setup.exe -Algorithm SHA256).Hash | Set-Content -Encoding ascii dist/HandoffSeal-Setup.sha256
+
+Copy-Item -LiteralPath 'Open HandoffSeal.cmd' -Destination 'dist/Open.HandoffSeal.cmd'

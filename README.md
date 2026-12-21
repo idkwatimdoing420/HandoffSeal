@@ -8,9 +8,13 @@ HandoffSeal stores a local journal for each trusted Git checkout. Capture a task
 
 ## Desktop and assistant connections
 
-[Download Windows x64 setup](https://github.com/idkwatimdoing420/HandoffSeal/releases/download/v0.3.1/HandoffSeal-Setup.exe) · [Checksum](https://github.com/idkwatimdoing420/HandoffSeal/releases/download/v0.3.1/HandoffSeal-Setup.sha256)
+**Windows: [Install or update HandoffSeal](https://github.com/idkwatimdoing420/HandoffSeal/releases/latest/download/HandoffSeal-Setup.exe)**
 
-The unsigned Windows x64 setup package includes Python and Tk. Install Git for Windows first. Run HandoffSeal-Setup.exe and open **HandoffSeal Desktop**. Upgrading keeps the journals in your user folder. An unsigned installer may be blocked by device policy. Use the source installer below if needed. The Windows build job on [Tests](https://github.com/idkwatimdoing420/HandoffSeal/actions/workflows/tests.yml?query=branch%3Amain) produces the installer and checksum as a downloadable artifact for signed-in users.
+Open the downloaded installer, then click **Finish**. After that, use **HandoffSeal Desktop** on your desktop or in the Start menu, and click **Open HandoffSeal** to continue your saved project. Keep the small app window running or minimized. Its **Open HandoffSeal** button brings the browser dashboard back whenever you need it.
+
+You do not need to download source code or install Python. Git for Windows is required. The setup package is unsigned, and device policy can block it; do not turn off Windows or browser protection. Updates preserve your saved journals.
+
+[Open HandoffSeal.cmd](https://github.com/idkwatimdoing420/HandoffSeal/releases/latest/download/Open.HandoffSeal.cmd) is an optional reusable launcher: double-click it to open the installed app. If the app is missing, it offers to download the latest official installer, checks its published SHA-256, and opens setup. Run it with `/update` to install the current release. A checksum checks the downloaded bytes against the published release; it is not a publisher signature. [Release details and checksums](https://github.com/idkwatimdoing420/HandoffSeal/releases/latest).
 
 * **Recent projects** opens trusted roots. **Switch project** disconnects the current tab and returns to the picker. Forget removes a shortcut while retaining data.
 * **Connections** prepares per-project MCP settings. Follow [the integration guide](INTEGRATIONS.md) to connect Claude Code, Codex, Gemini CLI or ChatGPT through a private tunnel.
@@ -20,7 +24,7 @@ The unsigned Windows x64 setup package includes Python and Tk. Install Git for W
 
 The CLI also supports `projects add PATH`, `projects status`, `projects remove PATH`, `compare --repo PATH --from 2026-01 --to 2026-12`, `snapshot --repo PATH --previous 0` and `coverage --repo PATH` with a draft on standard input. Coverage exits 1 for missing IDs, missing policy or unresolved requirements. A missing ID in a note alone does not invalidate a reviewed pass. Use the newest brief before continuing.
 
-## Install from source on Windows
+## Developer installation from source (optional)
 
 1. [Download the source ZIP](https://github.com/idkwatimdoing420/HandoffSeal/archive/refs/heads/main.zip) and extract it. Have Git and Python 3.10+ with Tk installed.
 2. Double-click **install.py** (Python File) or **Install.cmd**. It checks prerequisites, installs a per-user copy, runs the benchmark, creates a HandoffSeal desktop launcher and opens the project picker.

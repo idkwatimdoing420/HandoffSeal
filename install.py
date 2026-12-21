@@ -10,6 +10,7 @@ FILES = ('automation.py','integrations.py','performance.py','projects.py','INTEG
          'actions.py','audit.py','handoffseal.py','desk.py','continuity.py','benchmark.py',
          'cases.json','desk.html','desk.js','desk.css','install.py','LICENSE','README.md')
 HERE = Path(__file__).resolve().parent
+APP_VERSION = '0.3.2'
 
 
 def install(home, desktop=None):
@@ -91,13 +92,28 @@ def saved_samples(home):
     return [(p,label) for _,_,p,label in sorted(rows,reverse=True)]
 
 
+def preferred_project(home):
+    """Offer a usable saved project without creating a journal or opening it."""
+    import projects
+    import sqlite3
+    for row in projects.list_projects(home):
+        try:
+            return projects.registered_path(row['path'], home)
+        except (OSError, ValueError, sqlite3.Error, subprocess.CalledProcessError):
+            continue
+    for path, label in saved_samples(home):
+        if not label.endswith('Journal unavailable'):
+            return path
+    return None
+
+
 def pick(home):
     import projects
     import sqlite3
     import tkinter as tk
     from tkinter import filedialog, messagebox
     root = tk.Tk()
-    root.title('HandoffSeal')
+    root.title(f'HandoffSeal {APP_VERSION}')
     root.resizable(False, False)
     chosen = []
     def open_project(path):
@@ -117,8 +133,18 @@ def pick(home):
             root.destroy()
         else:
             open_project(filedialog.askdirectory(title='Choose a trusted Git project',parent=root))
-    tk.Label(root,text='HandoffSeal',font=('Arial',20,'bold')).pack(padx=60,pady=15)
-    tk.Button(root,text='Open trusted Git project',width=32,command=select).pack(pady=6)
+    tk.Label(root,text='HandoffSeal',font=('Arial',20,'bold')).pack(padx=60,pady=(15,3))
+    tk.Label(root,text=f'Version {APP_VERSION} • Ready to open').pack(pady=(0,8))
+    preferred = preferred_project(home)
+    if preferred:
+        continue_button = tk.Button(root,text='Open HandoffSeal',font=('Arial',12,'bold'),width=32,
+                                    command=lambda:open_project(preferred),default='active')
+        continue_button.pack(pady=6)
+        tk.Label(root,text=f'Continue: {preferred.name}',wraplength=420).pack()
+        tk.Label(root,text=str(preferred),wraplength=420,fg='#555555').pack(padx=18,pady=(0,8))
+    else:
+        tk.Label(root,text='Choose your project below, or try a sample first.',wraplength=420).pack(padx=18,pady=6)
+    tk.Button(root,text='Add your project…',width=32,command=select).pack(pady=6)
     recent = projects.list_projects(home)
     if recent:
         group = tk.LabelFrame(root,text='Recent projects',padx=8,pady=6)
@@ -148,6 +174,8 @@ def pick(home):
             path = paths.get(index)
             if messagebox.askyesno('Forget project',f'Remove {path} from recent projects? Your files and journal will stay intact.',parent=root):
                 projects.forget(path,home)
+                if preferred and Path(path) == preferred:
+                    continue_button.configure(state='disabled',text='Choose another project below')
                 paths.delete(index)
                 if paths.size():
                     paths.selection_set(min(index,paths.size()-1))
@@ -183,7 +211,7 @@ def pick(home):
         items.bind('<Return>',resume)
         tk.Button(root,text='Resume selected sample',width=32,command=resume).pack(pady=6)
     tk.Button(root,text='Try a new sample',width=32,command=lambda:select(True)).pack(pady=6)
-    tk.Label(root,text='Keep HandoffSeal running while using the dashboard.').pack(padx=24,pady=16)
+    tk.Label(root,text='Next time, open HandoffSeal Desktop from your desktop or Start menu.\nYou only need the installer when installing or updating.',wraplength=440).pack(padx=24,pady=16)
     root.mainloop()
     if not chosen:
         return None
@@ -201,10 +229,11 @@ def _dashboard(repo):
     transact(repo)
     with server(repo) as app:
         root = tk.Tk()
-        root.title('HandoffSeal')
-        tk.Label(root,text='Dashboard running',font=('Arial',16,'bold')).pack(padx=48,pady=12)
+        root.title(f'HandoffSeal {APP_VERSION}')
+        tk.Label(root,text='HandoffSeal is open',font=('Arial',16,'bold')).pack(padx=48,pady=12)
+        tk.Label(root,text=f'Version {APP_VERSION} • Dashboard ready').pack(pady=(0,8))
         tk.Label(root,text=str(repo),wraplength=340).pack()
-        tk.Label(root,text='You can minimize this window. Closing it stops the dashboard.').pack(padx=18,pady=10)
+        tk.Label(root,text='Keep this window running. You can minimize it.\nIf your browser tab closes or stops working, click Open HandoffSeal below.',wraplength=420).pack(padx=18,pady=10)
         def show():
             if not webbrowser.open(app.url):
                 messagebox.showerror('HandoffSeal','Set a default web browser and try again.')
@@ -217,9 +246,10 @@ def _dashboard(repo):
                 switch = True
                 root.destroy()
         root.protocol('WM_DELETE_WINDOW',stop)
-        tk.Button(root,text='Open dashboard',command=show,width=24).pack(pady=6)
+        tk.Button(root,text='Open HandoffSeal',font=('Arial',12,'bold'),command=show,width=24).pack(pady=6)
+        tk.Button(root,text='Minimize to taskbar',command=root.iconify,width=24).pack(pady=6)
         tk.Button(root,text='Switch project',command=change,width=24).pack(pady=6)
-        tk.Button(root,text='Stop dashboard',command=stop,width=24).pack(pady=10)
+        tk.Button(root,text='Exit HandoffSeal',command=stop,width=24).pack(pady=10)
         thread = threading.Thread(target=app.serve_forever,daemon=True)
         thread.start()
         try:
