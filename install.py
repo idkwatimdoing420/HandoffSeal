@@ -205,8 +205,7 @@ def pick(home):
                 if label.endswith('Journal unavailable'):
                     messagebox.showerror('HandoffSeal', 'Journal unavailable. Check the local journal or a trusted backup before resuming.')
                     return
-                chosen.append(str(path))
-                root.destroy()
+                open_project(path)
         items.bind('<Double-Button-1>',resume)
         items.bind('<Return>',resume)
         tk.Button(root,text='Resume selected sample',width=32,command=resume).pack(pady=6)
@@ -215,7 +214,7 @@ def pick(home):
     root.mainloop()
     if not chosen:
         return None
-    return sample(home) if chosen[0]=='demo' else chosen[0]
+    return projects.register(sample(home),home) if chosen[0]=='demo' else chosen[0]
 
 
 def _dashboard(repo):
