@@ -15,7 +15,7 @@ def smoke():
         os.environ['HANDOFFSEAL_HOME'] = tmp
         app = install(home, desktop=home)
         repo = sample(home)
-        browser = pw.chromium.launch(channel='msedge' if os.name=='nt' else 'chrome')
+        browser = pw.chromium.launch(executable_path=os.environ['HANDOFFSEAL_TEST_CHROMIUM']) if os.environ.get('HANDOFFSEAL_TEST_CHROMIUM') else pw.chromium.launch(channel='msedge' if os.name=='nt' else 'chrome')
         page = browser.new_page(permissions=['clipboard-write','clipboard-read'])
         errors = []
         page.on('pageerror',lambda e: errors.append(str(e)))
@@ -49,13 +49,24 @@ def smoke():
             page.locator('details summary').first.click()
             assert 'Run the Linux suite' in page.inner_text('#panel')
             click('Connections')
-            page.wait_for_selector('#panel pre')
+            page.wait_for_selector('text=No client read recorded')
+            assert not page.locator('#panel pre').count() or 'mcp add' not in page.inner_text('#panel')
+            page.once('dialog',lambda d:d.dismiss())
+            click('Connect Claude Code')
+            assert 'Connect Claude Code' in page.inner_text('#panel')
+            page.once('dialog',lambda d:d.accept())
+            click('Connect Claude Code')
+            page.wait_for_selector('text=Copy configuration')
             click('Test local bridge')
             page.wait_for_selector('text=Local bridge passed.')
             click('Check again')
             page.wait_for_selector('text=No client read recorded')
             for client in ['codex','gemini','chatgpt','claude']:
                 page.select_option('#panel select',client)
+                if client!='claude':
+                    labels={'codex':'Codex CLI','gemini':'Gemini CLI','chatgpt':'ChatGPT · Secure MCP Tunnel'}
+                    page.once('dialog',lambda d:d.accept())
+                    click('Connect '+labels[client])
                 assert client in page.locator('#panel pre').last.inner_text()
             click('Tasks')
             click('Update')
@@ -76,7 +87,7 @@ def smoke():
             p = start()
             click('History')
             assert 'finished' in page.inner_text('#panel') and page.locator('img').count()==0
-            page.on('dialog',lambda d:d.accept())
+            page.once('dialog',lambda d:d.accept())
             with page.expect_response('**/api') as response:
                 page.set_input_files('#file',file)
             assert response.value.ok and page.is_hidden('#error')
@@ -99,8 +110,31 @@ def smoke():
             click('Run suite')
             page.wait_for_selector('text=Run suite')
             page.context.set_offline(False)
-            click('Refresh')
-            page.wait_for_selector('#add:enabled')
+            page.wait_for_selector('#add:enabled',timeout=35000)  # no manual refresh
+            click('Tasks')
+            click('Record update')
+            page.select_option('#kind','task')
+            page.fill('#key','lost-response')
+            page.fill('#agent','owner')
+            page.fill('#note','saved once even if reply is lost')
+            def lose_save(route):
+                if route.request.post_data_json.get('op')=='record':
+                    response=route.fetch()
+                    assert response.ok
+                    route.abort()
+                else:
+                    route.continue_()
+            page.route('**/api',lose_save)
+            click('Save update')
+            page.wait_for_selector('text=Save not confirmed.')
+            page.unroute('**/api',lose_save)
+            page.wait_for_selector('#add:enabled',timeout=35000)
+            assert page.locator('#form button.primary').is_disabled()
+            assert page.input_value('#note')=='saved once even if reply is lost'
+            click('Cancel')
+            click('History')
+            assert page.locator('#panel .row').filter(has_text='saved once even if reply is lost').count()==1
+            click('Benchmarks')
             click('Run suite')
             page.wait_for_selector('text=20 / 20 passed')
             click('Record update')

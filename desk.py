@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import webbrowser
 import time
+import threading
 import automation
 import performance
 import integrations
@@ -83,7 +84,12 @@ def server(repo):
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                # A disconnected browser may have already received a committed update.
+                # Never replay or try sending a second response.
+                pass
 
         def do_GET(self):
             files = {'/': ('desk.html','text/html; charset=utf-8'),
@@ -128,16 +134,26 @@ def server(repo):
                 self.send(400, {'error':str(exc) if isinstance(exc,ValueError) else 'Check the repository and journal'})
 
     class Dashboard(ThreadingHTTPServer):
-        next_check = time.monotonic()+60
+        def __init__(self, *args):
+            super().__init__(*args)
+            self.next_check = time.monotonic() + 60
+            self.maintenance = None
+
+        def _snapshot(self):
+            try:
+                transact(repo)
+            except (ValueError, OSError, sqlite3.Error, subprocess.CalledProcessError):
+                # A transient Git lock must not stop the server. Reads still report errors.
+                pass
 
         def service_actions(self):
             if time.monotonic() >= self.next_check:
-                self.next_check = time.monotonic()+60
-                try:
-                    transact(repo)
-                except (ValueError, OSError, sqlite3.Error, subprocess.CalledProcessError):
-                    # A transient Git lock must not stop the server. Reads still report errors.
-                    pass
+                self.next_check = time.monotonic() + 60
+                if self.maintenance is None or not self.maintenance.is_alive():
+                    # Keep Git and SQLite off the HTTP accept loop. At most one periodic
+                    # check per dashboard; the journal still serializes transactions.
+                    self.maintenance = threading.Thread(target=self._snapshot, daemon=True)
+                    self.maintenance.start()
 
     app = Dashboard(('127.0.0.1',0), Handler)
     app.host = '127.0.0.1:' + str(app.server_port)

@@ -14,8 +14,12 @@ from pathlib import Path
 VERSION = 1
 
 def git(repo, *args):
-    return subprocess.run(['git', '--no-optional-locks', '-C', str(repo), *args], check=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+    try:
+        return subprocess.run(['git', '--no-optional-locks', '-C', str(repo), *args], check=True,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), timeout=15).stdout
+    except subprocess.TimeoutExpired as exc:
+        raise OSError('Git is taking too long; check the checkout and retry') from exc
 
 def git_state(repo):
     # Capture only committed identity and a coarse dirty flag, not file names or content.

@@ -1,8 +1,8 @@
 [Setup]
 AppId={{1CEEA898-A395-4588-8570-E9049AF926A7}
 AppName=HandoffSeal
-AppVersion=0.3.2
-AppVerName=HandoffSeal 0.3.2
+AppVersion=0.3.3
+AppVerName=HandoffSeal 0.3.3
 DisableReadyPage=yes
 DefaultDirName={localappdata}\Programs\HandoffSeal
 DefaultGroupName=HandoffSeal

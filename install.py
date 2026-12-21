@@ -5,12 +5,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from desktop_support import APP_VERSION, desktop_lock, check_update, open_desk, RELEASES
 
 FILES = ('automation.py','integrations.py','performance.py','projects.py','INTEGRATIONS.md',
-         'actions.py','audit.py','handoffseal.py','desk.py','continuity.py','benchmark.py',
+         'desktop_support.py','wintray.py','actions.py','audit.py','handoffseal.py','desk.py','continuity.py','benchmark.py',
          'cases.json','desk.html','desk.js','desk.css','install.py','LICENSE','README.md')
 HERE = Path(__file__).resolve().parent
-APP_VERSION = '0.3.2'
 
 
 def install(home, desktop=None):
@@ -21,7 +21,7 @@ def install(home, desktop=None):
     for name in FILES:
         shutil.copyfile(HERE/name,target/name)
     subprocess.run([sys.executable, str(target/'handoffseal.py'), 'benchmark'],
-                   stdout=subprocess.DEVNULL, check=True)
+                   stdout=subprocess.DEVNULL, check=True, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if os.name == 'nt':
         if desktop is None:
             import winreg
@@ -49,7 +49,9 @@ def sample(home):
     repo = Path(tempfile.mkdtemp(prefix='sample-',dir=home))
     for args in [('init','-q'),('-c','user.name=Demo','-c','user.email=demo@example.invalid',
                  '-c','commit.gpgsign=false','commit','--allow-empty','-qm','Synthetic example')]:
-        subprocess.run(['git','-C',str(repo),*args],check=True)
+        subprocess.run(['git','-C',str(repo),*args],check=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                       creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0), timeout=15)
     state = git_state(repo)
     events = []
     for kind,key,agent,value,note in [
@@ -99,7 +101,7 @@ def preferred_project(home):
     for row in projects.list_projects(home):
         try:
             return projects.registered_path(row['path'], home)
-        except (OSError, ValueError, sqlite3.Error, subprocess.CalledProcessError):
+        except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError):
             continue
     for path, label in saved_samples(home):
         if not label.endswith('Journal unavailable'):
@@ -121,7 +123,7 @@ def pick(home):
             return
         try:
             trusted = projects.register(path,home)
-        except (ValueError, OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
+        except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
             hint = str(exc) if isinstance(exc,ValueError) else 'Choose a Git project root with a commit. Check folder and journal access.'
             messagebox.showerror('Cannot open project',hint,parent=root)
             return
@@ -163,7 +165,7 @@ def pick(home):
             if paths.curselection():
                 try:
                     path = projects.registered_path(paths.get(paths.curselection()[0]), home)
-                except (OSError, ValueError, sqlite3.Error, subprocess.CalledProcessError):
+                except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError):
                     messagebox.showerror('Cannot resume','Check the journal and project location before opening again.',parent=root)
                     return
                 open_project(path)
@@ -220,6 +222,7 @@ def pick(home):
 def _dashboard(repo):
     import tkinter as tk
     from tkinter import messagebox
+    import queue
     import threading
     import webbrowser
     from desk import server
@@ -228,33 +231,98 @@ def _dashboard(repo):
     transact(repo)
     with server(repo) as app:
         root = tk.Tk()
-        root.title(f'HandoffSeal {APP_VERSION}')
+        root.title(f'HandoffSeal {APP_VERSION} — {Path(repo).name}')
         tk.Label(root,text='HandoffSeal is open',font=('Arial',16,'bold')).pack(padx=48,pady=12)
-        tk.Label(root,text=f'Version {APP_VERSION} • Dashboard ready').pack(pady=(0,8))
-        tk.Label(root,text=str(repo),wraplength=340).pack()
-        tk.Label(root,text='Keep this window running. You can minimize it.\nIf your browser tab closes or stops working, click Open HandoffSeal below.',wraplength=420).pack(padx=18,pady=10)
-        def show():
-            if not webbrowser.open(app.url):
-                messagebox.showerror('HandoffSeal','Set a default web browser and try again.')
+        tk.Label(root,text=f'Version {APP_VERSION} • Local dashboard ready').pack(pady=(0,8))
+        tk.Label(root,text=str(repo),wraplength=380).pack()
+        tk.Label(root,text='Keep HandoffSeal running to keep the desk available. Reopen the desk here if the window closes.',wraplength=420).pack(padx=18,pady=10)
+
+        def reveal():
+            root.deiconify()
+            root.lift()
+
+        def show(app_window=True):
+            try:
+                opened = open_desk(app.url, app_window=app_window)
+            except (OSError, webbrowser.Error):
+                opened = False
+            if not opened:
+                messagebox.showerror('HandoffSeal','Set a default web browser and try again.',parent=root)
+
         def stop():
-            if messagebox.askyesno('HandoffSeal','Stop this dashboard? Open tabs will disconnect.'):
+            if messagebox.askyesno('HandoffSeal','Stop this dashboard? Open desk windows will disconnect.',parent=root):
                 root.destroy()
+
         def change():
             nonlocal switch
             if messagebox.askyesno('Switch project','Disconnect this dashboard and return to the project picker? Save any unfinished form first.',parent=root):
                 switch = True
                 root.destroy()
+
+        tray = None
+        if os.name == 'nt':
+            try:
+                from wintray import Tray
+                tray = Tray(root,reveal)
+            except (OSError, AttributeError, RuntimeError):
+                pass
+
+        def minimize():
+            if tray is not None and tray.active:
+                root.withdraw()
+            else:
+                root.iconify()
+
+        update_results = queue.Queue()
+        update_btn = tk.Button(root,text='Check for updates',width=28)
+        update_status = tk.Label(root,text='',wraplength=390)
+
+        def fetch_release():
+            try:
+                update_results.put(check_update())
+            except (OSError, ValueError, TimeoutError):
+                update_results.put(None)
+
+        def poll_release():
+            try:
+                result = update_results.get_nowait()
+            except queue.Empty:
+                root.after(120,poll_release)
+                return
+            update_btn.configure(state='normal')
+            if result is None:
+                update_status.configure(text='Update check unavailable. Try again later.')
+            elif result['available']:
+                update_status.configure(text=f"Version {result['version']} is available.")
+                if messagebox.askyesno('Update available','Open the official release page? Nothing will be downloaded or installed automatically.',parent=root):
+                    webbrowser.open(RELEASES)
+            else:
+                update_status.configure(text='You are up to date.')
+
+        def updates():
+            update_btn.configure(state='disabled')
+            update_status.configure(text='Checking public release metadata…')
+            threading.Thread(target=fetch_release,daemon=True).start()
+            root.after(120,poll_release)
+
+        update_btn.configure(command=updates)
         root.protocol('WM_DELETE_WINDOW',stop)
-        tk.Button(root,text='Open HandoffSeal',font=('Arial',12,'bold'),command=show,width=24).pack(pady=6)
-        tk.Button(root,text='Minimize to taskbar',command=root.iconify,width=24).pack(pady=6)
-        tk.Button(root,text='Switch project',command=change,width=24).pack(pady=6)
-        tk.Button(root,text='Exit HandoffSeal',command=stop,width=24).pack(pady=10)
+        tk.Button(root,text='Open HandoffSeal',font=('Arial',12,'bold'),command=show,width=28).pack(pady=6)
+        tk.Button(root,text='Open in default browser',command=lambda:show(False),width=28).pack(pady=4)
+        tk.Button(root,text='Minimize to tray' if tray and tray.active else 'Minimize to taskbar',
+                  command=minimize,width=28).pack(pady=4)
+        tk.Button(root,text='Switch project',command=change,width=28).pack(pady=4)
+        update_btn.pack(pady=4)
+        update_status.pack()
+        tk.Button(root,text='Exit HandoffSeal',command=stop,width=28).pack(pady=10)
         thread = threading.Thread(target=app.serve_forever,daemon=True)
         thread.start()
         try:
             root.after(150,show)
             root.mainloop()
         finally:
+            if tray:
+                tray.close()
             app.shutdown()
             thread.join()
     return switch
@@ -262,10 +330,15 @@ def _dashboard(repo):
 
 def window(home):
     try:
-        while True:
-            repo = pick(home)
-            if not repo or not _dashboard(repo):
+        with desktop_lock(home) as acquired:
+            if not acquired:
+                from tkinter import messagebox
+                messagebox.showinfo('HandoffSeal','HandoffSeal is already running. Open its taskbar window or notification-area icon.')
                 return
+            while True:
+                repo = pick(home)
+                if not repo or not _dashboard(repo):
+                    return
     except Exception as exc:
         from tkinter import messagebox
         messagebox.showerror('HandoffSeal',str(exc))
