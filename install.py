@@ -76,6 +76,7 @@ def saved_samples(home):
     import sqlite3
     from contextlib import closing
     from handoffseal import digest
+    home=home.resolve()
     rows = []
     for path in home.glob('sample-*'):
         if path.is_symlink() or path.resolve() != home.resolve()/path.name or not (path/'.git').is_dir():

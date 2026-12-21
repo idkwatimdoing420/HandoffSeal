@@ -156,6 +156,16 @@ class GateTests(unittest.TestCase):
         artifact.write_bytes(b'changed after review')
         self.assertEqual(self.run_gate(*args,'--release','--approval',receipt,policy=[marker])[0],2)
 
+    def test_public_source_admission_requires_private_policy_history_clean_checkout(self):
+        marker='fictional-'+'private-source'
+        self.assertEqual(self.run_gate('--public-source','--history')[0],2)
+        self.assertEqual(self.run_gate('--public-source',policy=[marker])[0],2)
+        code,report,_=self.run_gate('--public-source','--history',policy=[marker])
+        self.assertEqual(code,0)
+        self.assertTrue(report['public_source_eligible'])
+        (self.repo/'README.md').write_text('Uncommitted synthetic update')
+        self.assertEqual(self.run_gate('--public-source','--history',policy=[marker])[0],2)
+
     def test_private_file_blocked_even_without_private_policy(self):
         (self.repo/'fixture.sqlite3').write_bytes(b'fictional local database')
         self.commit('Synthetic private file')

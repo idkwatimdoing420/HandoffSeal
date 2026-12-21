@@ -10,7 +10,7 @@ from continuity import transact, database
 class RecoveryPicker(unittest.TestCase):
     def test_older_review_survives_reinstall_and_new_sample(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,HANDOFFSEAL_HOME=tmp):
-            home=Path(tmp)
+            home=Path(tmp).resolve()
             old=sample(home)
             saved=transact(old,dict(kind='review',key='windows',agent='owner',value='fail',note='Synthetic log B shows one failure'))
             new=sample(home)

@@ -174,11 +174,15 @@ def main(argv=None):
     p.add_argument('--history',action='store_true')
     p.add_argument('--artifact',action='append',default=[],type=Path)
     p.add_argument('--artifact-dir',action='append',default=[],type=Path)
-    p.add_argument('--release',action='store_true')
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument('--public-source',action='store_true',help='Trusted pre-push source admission with private policy')
+    modes.add_argument('--release',action='store_true')
     p.add_argument('--approval',type=Path,help='Private owner review receipt; not a source file')
     args=p.parse_args(argv)
     try:
         policy=load_policy(os.environ.get(POLICY_ENV))
+        if args.public_source and (not policy or not args.history or git(args.repo,'status','--porcelain','--untracked-files=no')):
+            raise ValueError('Public source requires private policy, full history and clean tracked checkout')
         if args.release and (not policy or not args.history or not args.artifact or not args.artifact_dir or not args.approval):
             raise ValueError('Release requires private policy, full history, final artifact, unpacked payload and exact approval')
         scanner=Scanner(policy)
@@ -188,7 +192,7 @@ def main(argv=None):
         report=scanner.report()
         report.update(commit=head,commits_checked=len(commits),git_blobs_checked=blobs,
                       private_policy_configured=bool(policy),review_scope=scope,
-                      release_eligible=False)
+                      release_eligible=False,public_source_eligible=args.public_source and not scanner.findings)
         if args.release:
             if args.approval.resolve().is_relative_to(args.repo.resolve()):
                 raise ValueError('Approval receipt must remain outside the public checkout')
@@ -203,7 +207,7 @@ def main(argv=None):
         return int(bool(scanner.findings))
     except Exception:
         # Private terms, subprocess output and filesystem paths must never enter public logs.
-        print(json.dumps({'status':'BLOCKED','release_eligible':False,'reason':'missing, invalid or uninspectable input'}))
+        print(json.dumps({'status':'BLOCKED','release_eligible':False,'public_source_eligible':False,'reason':'missing, invalid or uninspectable input'}))
         return 2
 
 
