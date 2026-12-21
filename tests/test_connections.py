@@ -8,6 +8,8 @@ from unittest.mock import patch
 import integrations as m
 from install import sample
 from continuity import transact
+import projects
+import privacy_access
 
 class Connections(unittest.TestCase):
     def setUp(self):
@@ -32,6 +34,8 @@ class Connections(unittest.TestCase):
                 params=dict(name='handoff_read',arguments=args))]
             data=''.join(json.dumps(dict(jsonrpc='2.0',**v))+'\n' for v in packets)
             m.serve(self.repo,'codex',BytesIO(data.encode()),StringIO())
+        projects.register(self.repo)
+        privacy_access.set_access(self.repo,'codex','read')
         request({'invalid':'no'})
         self.assertIsNone(m.connections(self.repo)['profiles']['codex']['read'])
         request({})

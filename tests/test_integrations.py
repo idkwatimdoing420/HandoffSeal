@@ -12,6 +12,8 @@ from unittest.mock import patch
 from continuity import bundle, transact
 from install import sample
 from integrations import AGENTS, client_config, invoke, serve
+import projects
+import privacy_access
 
 
 class ClientTests(unittest.TestCase):
@@ -22,6 +24,8 @@ class ClientTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.repo = sample(Path(tmp.name))
+        projects.register(self.repo)
+        for agent in AGENTS: privacy_access.set_access(self.repo,agent,"read-write")
 
     def test_four_client_processes(self):
         packets = [
@@ -48,6 +52,8 @@ class ClientTests(unittest.TestCase):
         other = self.repo.parent/'another clone'
         subprocess.run(['git','clone','-q',str(self.repo),str(other)],check=True)
         transact(other, incoming=bundle(old['history']))
+        projects.register(other)
+        privacy_access.set_access(other,'claude','read-write')
         token = invoke(self.repo, 'claude', 'handoff_read', {})['token']
         args = dict(key='inspect', note='Checked log A', token=token)
         for project, agent in ((self.repo, 'codex'), (other, 'claude')):

@@ -164,10 +164,19 @@ def database(repo):
     return directory / (digest(os.path.normcase(str(root))) + '.sqlite3')
 
 
-def transact(repo, change=None, incoming=None, expected=None, *, trigger=None):
-    db = sqlite3.connect(database(repo), timeout=5)
+def transact(repo, change=None, incoming=None, expected=None, *, trigger=None, existing_only=False):
+    path = database(repo)
+    if existing_only:
+        require(path.is_file() and not path.is_symlink(), 'Existing journal unavailable. Check your backup.')
+        db = sqlite3.connect(path.as_uri()+'?mode=rw', uri=True, timeout=5)
+    else:
+        db = sqlite3.connect(path, timeout=5)
     try:
-        db.execute('CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY, entry TEXT, seal TEXT)')
+        if existing_only:
+            require(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='journal'").fetchone(),
+                    'Existing journal table unavailable. Check your backup.')
+        else:
+            db.execute('CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY, entry TEXT, seal TEXT)')
         db.execute('BEGIN IMMEDIATE')
         events, seal = [], EMPTY
         for index, entry, saved in db.execute('SELECT * FROM journal ORDER BY id'):

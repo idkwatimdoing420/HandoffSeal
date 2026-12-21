@@ -1,8 +1,12 @@
 [Setup]
 AppId={{1CEEA898-A395-4588-8570-E9049AF926A7}
 AppName=HandoffSeal
-AppVersion=0.3.3
-AppVerName=HandoffSeal 0.3.3
+AppPublisher=HandoffSeal
+VersionInfoProductName=HandoffSeal
+VersionInfoProductVersion=0.3.4
+VersionInfoVersion=0.3.4
+AppVersion=0.3.4
+AppVerName=HandoffSeal 0.3.4
 DisableReadyPage=yes
 DefaultDirName={localappdata}\Programs\HandoffSeal
 DefaultGroupName=HandoffSeal
@@ -24,6 +28,8 @@ Source: "..\dist\HandoffSeal\*"; DestDir: "{app}"; Flags: ignoreversion recurses
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\INTEGRATIONS.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\CODE_SIGNING.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\PRIVACY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\notices\*"; DestDir: "{app}\notices"; Flags: ignoreversion recursesubdirs
 
 [Icons]

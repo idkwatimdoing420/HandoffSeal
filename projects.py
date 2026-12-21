@@ -70,7 +70,11 @@ def list_projects(home=None):
 
 def forget(repo, home=None):
     with _registry(home) as db:
-        return db.execute('DELETE FROM projects WHERE canonical=?', (_key(repo),)).rowcount == 1
+        key = _key(repo)
+        # Forgetting a checkout revokes every provider grant atomically with removal.
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_sharing'").fetchone():
+            db.execute('DELETE FROM ai_sharing WHERE canonical=?',(key,))
+        return db.execute('DELETE FROM projects WHERE canonical=?', (key,)).rowcount == 1
 
 
 def registered_path(repo, home=None):

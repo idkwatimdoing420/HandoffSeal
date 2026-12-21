@@ -5,9 +5,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from desktop_support import APP_VERSION, desktop_lock, check_update, open_desk, RELEASES
+from desktop_support import APP_VERSION, desktop_lock, check_update, open_desk, RELEASES, DeskSession
 
-FILES = ('automation.py','integrations.py','performance.py','projects.py','INTEGRATIONS.md',
+FILES = ('automation.py','integrations.py','performance.py','projects.py','privacy_access.py','INTEGRATIONS.md','CODE_SIGNING.md','PRIVACY.md',
          'desktop_support.py','wintray.py','actions.py','audit.py','handoffseal.py','desk.py','continuity.py','benchmark.py',
          'cases.json','desk.html','desk.js','desk.css','install.py','LICENSE','README.md')
 HERE = Path(__file__).resolve().parent
@@ -46,7 +46,8 @@ def sample(home):
     from datetime import datetime, timezone
     state_time = datetime.now(timezone.utc).isoformat()
     home.mkdir(parents=True,exist_ok=True)
-    repo = Path(tempfile.mkdtemp(prefix='sample-',dir=home))
+    # Use the canonical root from the start (macOS temporary folders may be aliases).
+    repo = Path(tempfile.mkdtemp(prefix='sample-',dir=home)).resolve()
     for args in [('init','-q'),('-c','user.name=Demo','-c','user.email=demo@example.invalid',
                  '-c','commit.gpgsign=false','commit','--allow-empty','-qm','Synthetic example')]:
         subprocess.run(['git','-C',str(repo),*args],check=True,
@@ -75,6 +76,7 @@ def saved_samples(home):
     import sqlite3
     from contextlib import closing
     from handoffseal import digest
+    home=home.resolve()
     rows = []
     for path in home.glob('sample-*'):
         if path.is_symlink() or path.resolve() != home.resolve()/path.name or not (path/'.git').is_dir():
@@ -110,6 +112,16 @@ def preferred_project(home):
 
 
 def pick(home):
+    # Tk callbacks can form reference cycles. Dispose of closed picker objects on
+    # their owning thread before the dashboard starts its background workers.
+    import gc
+    try:
+        return _pick(home)
+    finally:
+        gc.collect()
+
+
+def _pick(home):
     import projects
     import sqlite3
     import tkinter as tk
@@ -225,15 +237,21 @@ def _dashboard(repo):
     import queue
     import threading
     import webbrowser
-    from desk import server
-    from continuity import transact
+    import sqlite3
     switch = False
-    transact(repo)
-    with server(repo) as app:
+    session = DeskSession(repo)
+    try:
+        started = False
+        try:
+            session.recover()
+            started = True
+        except (ValueError,OSError,sqlite3.Error,subprocess.SubprocessError):
+            pass  # Leave the desktop controls available for an explicit repair.
         root = tk.Tk()
         root.title(f'HandoffSeal {APP_VERSION} — {Path(repo).name}')
         tk.Label(root,text='HandoffSeal is open',font=('Arial',16,'bold')).pack(padx=48,pady=12)
-        tk.Label(root,text=f'Version {APP_VERSION} • Local dashboard ready').pack(pady=(0,8))
+        health_status = tk.Label(root,text=f'Version {APP_VERSION} • '+('Local dashboard ready' if started else 'Startup blocked. Use Repair local dashboard.'),wraplength=420)
+        health_status.pack(pady=(0,8))
         tk.Label(root,text=str(repo),wraplength=380).pack()
         tk.Label(root,text='Keep HandoffSeal running to keep the desk available. Reopen the desk here if the window closes.',wraplength=420).pack(padx=18,pady=10)
 
@@ -242,8 +260,13 @@ def _dashboard(repo):
             root.lift()
 
         def show(app_window=True):
+            if repair_running:
+                return
+            if not session.url or not session.thread or not session.thread.is_alive():
+                repair()
+                return
             try:
-                opened = open_desk(app.url, app_window=app_window)
+                opened = open_desk(session.url, app_window=app_window)
             except (OSError, webbrowser.Error):
                 opened = False
             if not opened:
@@ -273,6 +296,58 @@ def _dashboard(repo):
             else:
                 root.iconify()
 
+        recovery_results = queue.Queue()
+        repair_running = False
+        auto_attempted = False
+        repair_btn = tk.Button(root,text='Repair local dashboard',width=28)
+
+        def repair(automatic=False):
+            nonlocal repair_running
+            if repair_running:
+                return
+            if not automatic and not messagebox.askyesno(
+                    'Repair local dashboard',
+                    'Restart this local desk using the existing project and journal? Old desk windows will disconnect. Check History before repeating any unconfirmed save.',
+                    parent=root):
+                return
+            repair_running = True
+            repair_btn.configure(state='disabled')
+            health_status.configure(text='Checking the existing journal and restarting the local desk…')
+
+            def recover():
+                try:
+                    recovery_results.put(('recovered',session.recover()))
+                except (ValueError,OSError,sqlite3.Error,subprocess.SubprocessError):
+                    recovery_results.put(('failed',None))
+
+            threading.Thread(target=recover,daemon=True).start()
+            root.after(120,poll_recovery)
+
+        def poll_recovery():
+            nonlocal repair_running
+            try:
+                result,_ = recovery_results.get_nowait()
+            except queue.Empty:
+                root.after(120,poll_recovery)
+                return
+            repair_running = False
+            repair_btn.configure(state='normal')
+            if result == 'recovered':
+                health_status.configure(text='Local desk recovered. Use the new window; check History before repeating a save.')
+                show()
+            else:
+                health_status.configure(text='Recovery blocked. Check the trusted project, journal and Git before trying Repair again.')
+
+        def monitor():
+            nonlocal auto_attempted
+            # Automatically recover a stopped accept loop once. A live but busy
+            # process is not forcibly restarted, so in-flight writes are not replayed.
+            if not repair_running and session.thread and not session.thread.is_alive() and not auto_attempted:
+                auto_attempted = True
+                repair(automatic=True)
+            root.after(2000,monitor)
+
+        repair_btn.configure(command=repair)
         update_results = queue.Queue()
         update_btn = tk.Button(root,text='Check for updates',width=28)
         update_status = tk.Label(root,text='',wraplength=390)
@@ -312,19 +387,20 @@ def _dashboard(repo):
         tk.Button(root,text='Minimize to tray' if tray and tray.active else 'Minimize to taskbar',
                   command=minimize,width=28).pack(pady=4)
         tk.Button(root,text='Switch project',command=change,width=28).pack(pady=4)
+        repair_btn.pack(pady=4)
         update_btn.pack(pady=4)
         update_status.pack()
         tk.Button(root,text='Exit HandoffSeal',command=stop,width=28).pack(pady=10)
-        thread = threading.Thread(target=app.serve_forever,daemon=True)
-        thread.start()
         try:
-            root.after(150,show)
+            if started:
+                root.after(150,show)
+            root.after(2000,monitor)
             root.mainloop()
         finally:
             if tray:
                 tray.close()
-            app.shutdown()
-            thread.join()
+    finally:
+        session.close()
     return switch
 
 

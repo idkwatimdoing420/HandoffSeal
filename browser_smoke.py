@@ -7,6 +7,7 @@ import tempfile
 
 from playwright.sync_api import sync_playwright
 from install import install, sample
+import projects
 
 
 def smoke():
@@ -15,6 +16,7 @@ def smoke():
         os.environ['HANDOFFSEAL_HOME'] = tmp
         app = install(home, desktop=home)
         repo = sample(home)
+        projects.register(repo,home)
         browser = pw.chromium.launch(executable_path=os.environ['HANDOFFSEAL_TEST_CHROMIUM']) if os.environ.get('HANDOFFSEAL_TEST_CHROMIUM') else pw.chromium.launch(channel='msedge' if os.name=='nt' else 'chrome')
         page = browser.new_page(permissions=['clipboard-write','clipboard-read'])
         errors = []
@@ -50,6 +52,20 @@ def smoke():
             assert 'Run the Linux suite' in page.inner_text('#panel')
             click('Connections')
             page.wait_for_selector('text=No client read recorded')
+            assert 'Public publication: disabled' in page.inner_text('#panel')
+            assert 'AI-provider sharing: Denied' in page.inner_text('#panel')
+            page.select_option('[aria-label="AI sharing permission"]','read')
+            page.once('dialog',lambda d:d.dismiss())
+            click('Set sharing permission')
+            assert 'AI-provider sharing: Denied' in page.inner_text('#panel')
+            page.select_option('[aria-label="AI sharing permission"]','read')
+            page.once('dialog',lambda d:d.accept())
+            click('Set sharing permission')
+            page.wait_for_selector('text=AI-provider sharing: Read-only')
+            page.select_option('[aria-label="AI sharing permission"]','deny')
+            page.once('dialog',lambda d:d.accept())
+            click('Set sharing permission')
+            page.wait_for_selector('text=AI-provider sharing: Denied')
             assert not page.locator('#panel pre').count() or 'mcp add' not in page.inner_text('#panel')
             page.once('dialog',lambda d:d.dismiss())
             click('Connect Claude Code')
@@ -62,7 +78,7 @@ def smoke():
             click('Check again')
             page.wait_for_selector('text=No client read recorded')
             for client in ['codex','gemini','chatgpt','claude']:
-                page.select_option('#panel select',client)
+                page.select_option('[aria-label="AI client"]',client)
                 if client!='claude':
                     labels={'codex':'Codex CLI','gemini':'Gemini CLI','chatgpt':'ChatGPT · Secure MCP Tunnel'}
                     page.once('dialog',lambda d:d.accept())

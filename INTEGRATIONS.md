@@ -12,7 +12,7 @@ $repo = (Get-Location).Path
 & $seal resume --repo $repo --brief
 ```
 
-Review the brief before connecting. An open task or failed check gives exit code 1. Stop if the project is wrong or a command fails with exit code 2. Use a different server name for each project to avoid collisions. To use the source version, run `python /absolute/path/to/handoffseal.py mcp-config --repo /absolute/project --agent codex` with the requested agent label. The generated block contains the executable and its argument array. Keep paths absolute.
+Review the brief before connecting. Register the trusted project locally and grant only the required AI sharing mode in Connections or via the privacy CLI. Setup instructions, a local bridge check and journal permission notes do not authorize an AI provider. Existing connections start denied after this upgrade. See [Privacy and intellectual property protection](PRIVACY.md). An open task or failed check gives exit code 1. Stop if the project is wrong or a command fails with exit code 2. Use a different server name for each project to avoid collisions. To use the source version, run `python /absolute/path/to/handoffseal.py mcp-config --repo /absolute/project --agent codex` with the requested agent label. The generated block contains the executable and its argument array. Keep paths absolute.
 
 ### Claude Code
 
@@ -84,7 +84,7 @@ Other recognized events are Stop, StopFailure, AfterAgent and SessionEnd. For a 
 
 Open **Connections** in the current project. The selected profile shows whether the desktop process can find a command on PATH or in common user locations. An installed desktop chat app may have no CLI. Restart HandoffSeal after installing new software. The ChatGPT check looks for the tunnel client on this machine, which may run on a different host.
 
-**Test local bridge** starts HandoffSeal's own CLI, requests the tool list and reads the local handoff. It never launches a provider, sends notes over the network or counts as a client connection. **Copy verification prompt** gives the client a read-only request. After sending it in the client, choose **Check again**. Look for a new time and compare the returned seal with your project.
+**Test local bridge** starts HandoffSeal's own CLI, requests the tool list and pings it; journal integrity is verified locally without a provider read. It never launches a provider, sends notes over the network or counts as a client connection. **Copy verification prompt** gives the client a read-only request. After sending it in the client, choose **Check again**. Look for a new time and compare the returned seal with your project.
 
 The last successful read time and journal seal live in the local project database, separate from exported evidence. Any local MCP process using that profile can produce this record. It does not authenticate a provider, prove a user is signed in or indicate a persistent connection. No passwords or provider tokens are needed by the dashboard.
 

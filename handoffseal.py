@@ -83,8 +83,8 @@ def main(argv=None):
     live.add_argument('--repo', default='.')
     import desk
     desk.commands(sub)
-    import automation, integrations, performance, projects
-    for extension in (automation, integrations, performance, projects):
+    import automation, integrations, performance, projects, privacy_access
+    for extension in (automation, integrations, performance, projects, privacy_access):
         extension.commands(sub)
     args = parser.parse_args(argv)
     try:
@@ -96,6 +96,8 @@ def main(argv=None):
             return performance.run(args)
         if args.command=='projects':
             return projects.run(args)
+        if args.command=='privacy':
+            return privacy_access.run(args)
         if args.command not in ('capture','verify','audit','actions'):
             return desk.run(args)
         if args.command == 'actions':

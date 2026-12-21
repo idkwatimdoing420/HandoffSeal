@@ -1,15 +1,18 @@
 """Local desktop helpers. No network access unless the owner checks for updates."""
 from contextlib import contextmanager
 import json
+import http.client
 import os
 from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import threading
+import time
 from urllib.request import Request, urlopen
 import webbrowser
 
-APP_VERSION = '0.3.3'
+APP_VERSION = '0.3.4'
 RELEASES = 'https://github.com/idkwatimdoing420/HandoffSeal/releases/latest'
 RELEASE_API = 'https://api.github.com/repos/idkwatimdoing420/HandoffSeal/releases/latest'
 
@@ -73,3 +76,78 @@ def open_desk(url, *, app_window=True):
                     except OSError:
                         continue
     return webbrowser.open(url)
+
+
+class DeskSession:
+    """Own one project-bound desk. Recovery never creates a new project or replays a write."""
+
+    def __init__(self, repo, home=None):
+        self.repo = Path(repo).resolve()
+        self.home = home
+        self.app = self.thread = None
+        self._lock = threading.RLock()
+        self.closed = False
+
+    def healthy(self):
+        with self._lock:
+            if self.closed or not self.thread or not self.thread.is_alive():
+                return False
+            conn = http.client.HTTPConnection(self.app.host, timeout=0.75)
+            try:
+                conn.request('GET','/health')
+                with conn.getresponse() as response:
+                    return response.status == 200 and response.read(16) == b'OK'
+            except (OSError, http.client.HTTPException):
+                return False
+            finally:
+                conn.close()
+
+    @property
+    def url(self):
+        with self._lock:
+            return self.app.url if self.app is not None else None
+
+    def _stop(self):
+        app, thread = self.app, self.thread
+        self.app = self.thread = None
+        if app:
+            if thread and thread.is_alive():
+                app.shutdown()
+                thread.join()
+            app.server_close()
+
+    def recover(self):
+        from desk import server
+        from continuity import transact
+        from projects import registered_path
+        with self._lock:
+            if self.closed:
+                raise ValueError('Desktop session is closed')
+            self._stop()
+            # Recheck the original checkout and its existing journal before a restart.
+            # Never replace a missing or relocated checkout with a new database.
+            trusted = registered_path(self.repo,self.home)
+            if trusted != self.repo:
+                raise ValueError('Project location changed')
+            transact(trusted, existing_only=True)
+            app = server(trusted)
+            self.app = app
+            self.thread = threading.Thread(target=app.serve_forever,daemon=True)
+            try:
+                self.thread.start()
+                until = time.monotonic()+3
+                while time.monotonic() < until:
+                    if self.healthy():
+                        return app.url
+                    if not self.thread.is_alive():
+                        break
+                    time.sleep(0.05)
+                raise OSError('Local dashboard did not become ready')
+            except BaseException:
+                self._stop()
+                raise
+
+    def close(self):
+        with self._lock:
+            self.closed = True
+            self._stop()

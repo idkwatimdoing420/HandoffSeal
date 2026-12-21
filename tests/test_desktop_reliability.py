@@ -12,7 +12,8 @@ import desktop_support as desktop
 from desk import server
 from handoffseal import git
 from install import sample
-from continuity import transact
+from continuity import transact, database
+import projects
 
 
 class Reliability(unittest.TestCase):
@@ -63,7 +64,7 @@ class Reliability(unittest.TestCase):
             before=transact(repo)
             entered, release=threading.Event(),threading.Event()
 
-            def long_check(*args):
+            def long_check(*args, **kwargs):
                 entered.set()
                 release.wait(5)
 
@@ -88,11 +89,64 @@ class Reliability(unittest.TestCase):
                         app.maintenance.join(2)
             self.assertEqual(transact(repo),before)
 
+    def test_repair_replaces_stopped_session_and_preserves_journal(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ,HANDOFFSEAL_HOME=temp):
+            repo=sample(Path(temp))
+            projects.register(repo)
+            before=transact(repo)
+            session=desktop.DeskSession(repo)
+            try:
+                first=session.recover()
+                self.assertTrue(session.healthy())
+                conn=http.client.HTTPConnection(session.app.host,timeout=2)
+                conn.request('GET','/health',headers={'Host':'untrusted.invalid'})
+                with conn.getresponse() as res:
+                    self.assertEqual(res.status,404)
+                conn.close()
+                session.app.shutdown()
+                session.thread.join(2)
+                self.assertFalse(session.healthy())
+                second=session.recover()
+                self.assertNotEqual(first,second)
+                self.assertTrue(session.healthy())
+                self.assertEqual(transact(repo),before)
+            finally:
+                session.close()
+            self.assertFalse(session.healthy())
+            with self.assertRaises(ValueError):
+                session.recover()
+
+    def test_repair_never_recreates_missing_journal(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ,HANDOFFSEAL_HOME=temp):
+            repo=sample(Path(temp))
+            projects.register(repo)
+            path=database(repo)
+            path.unlink()
+            session=desktop.DeskSession(repo)
+            try:
+                with self.assertRaises(ValueError):
+                    session.recover()
+                self.assertFalse(path.exists())
+            finally:
+                session.close()
+
+    def test_existing_only_refuses_empty_database(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ,HANDOFFSEAL_HOME=temp):
+            repo=sample(Path(temp))
+            path=database(repo)
+            path.unlink()
+            path.touch()
+            with self.assertRaises(ValueError):
+                transact(repo,existing_only=True)
+            self.assertEqual(path.stat().st_size,0)
+
     @unittest.skipUnless(os.name=='nt','Windows notification area')
     def test_native_tray_fallback_or_clean_close(self):
         import tkinter as tk
         from wintray import Tray
+        import gc
         root=tk.Tk()
+        tray=None
         try:
             try:
                 tray=Tray(root,lambda:None)
@@ -103,3 +157,6 @@ class Reliability(unittest.TestCase):
             self.assertFalse(tray.active)
         finally:
             root.destroy()
+            # ctypes WNDPROC closures retain Tk references until cyclic collection.
+            del tray, root
+            gc.collect()

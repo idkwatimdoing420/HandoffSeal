@@ -3,8 +3,21 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  privacy-and-ip-protection:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Privacy and Intellectual Property Protection Gate
+        run: python privacy_gate.py --repo . --history
+
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ['3.10', '3.13']
@@ -32,9 +45,9 @@ jobs:
           dir /b /ad "%HANDOFFSEAL_HOME%\app-*" || exit /b 1
 
   windows-installer:
-    needs: test
+    needs: [test, privacy-and-ip-protection]
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -51,6 +64,13 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Failed to install Inno Setup' }
           }
           ./windows/build.ps1
+      - name: Exercise in-place upgrade and repair with disposable data
+        shell: pwsh
+        run: |
+          $prior = Join-Path $env:RUNNER_TEMP 'HandoffSeal-0.3.3.exe'
+          Invoke-WebRequest -Uri 'https://github.com/idkwatimdoing420/HandoffSeal/releases/download/v0.3.3/HandoffSeal-Setup.exe' -OutFile $prior
+          python windows/upgrade_smoke.py $prior dist/HandoffSeal-Setup.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Upgrade or repair did not preserve state' }
       - name: Install and test the Windows package
         shell: pwsh
         run: |
@@ -58,33 +78,33 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)" }
           python windows/smoke.py
           if ($LASTEXITCODE -ne 0) { throw 'Installed application checks failed' }
+      - name: Audit the candidate signatures and prove the release gate rejects it
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'Programs/HandoffSeal'
+          ./windows/verify-signatures.ps1 -Installer dist/HandoffSeal-Setup.exe -InstalledRoot $root -Report dist/signature-audit.json -Mode Audit
+          $rejected = $false
+          try {
+            ./windows/verify-signatures.ps1 -Installer dist/HandoffSeal-Setup.exe -InstalledRoot $root -Report dist/rejected-signature-audit.json -Mode Release -ExpectedPublisher 'CN=Unconfigured HandoffSeal release publisher'
+          } catch { $rejected = $true }
+          if (!$rejected -or !(Test-Path dist/rejected-signature-audit.json)) { throw 'Candidate failed to prove signed-release admission is fail-closed' }
+          $audit = Get-Content dist/rejected-signature-audit.json -Raw | ConvertFrom-Json
+          if ($audit.release_eligible -or $audit.blocked -lt 1) { throw 'Unsigned candidate incorrectly admitted' }
+      - name: Privacy and Intellectual Property Protection Gate for candidate payload
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'Programs/HandoffSeal'
+          python privacy_gate.py --repo . --artifact dist/HandoffSeal-Setup.exe --artifact dist/HandoffSeal-Setup.sha256 --artifact dist/signature-audit.json --artifact dist/rejected-signature-audit.json --artifact-dir $root
+          if ($LASTEXITCODE -ne 0) { throw 'Privacy gate blocked candidate upload' }
       - uses: actions/upload-artifact@v4
         with:
-          name: HandoffSeal-Windows-x64
+          name: HandoffSeal-Windows-UNSIGNED-CANDIDATE-DO-NOT-INSTALL
           path: |
             dist/HandoffSeal-Setup.exe
             dist/HandoffSeal-Setup.sha256
-            dist/Open.HandoffSeal.cmd
+            dist/signature-audit.json
+            dist/rejected-signature-audit.json
           if-no-files-found: error
 
-  release-windows:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release HandoffSeal 0.3.3 for Windows')
-    needs: windows-installer
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v5
-        with:
-          name: HandoffSeal-Windows-x64
-      - name: Publish the verified Windows binaries for version 0.3.3
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          expected=$(tr -d '\r\n' < HandoffSeal-Setup.sha256 | tr A-F a-f)
-          test "$expected" = "$(sha256sum HandoffSeal-Setup.exe | cut -d ' ' -f 1)"
-          gh release create v0.3.3 HandoffSeal-Setup.exe HandoffSeal-Setup.sha256 Open.HandoffSeal.cmd \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title 'HandoffSeal 0.3.3 for Windows' \
-            --notes 'Windows x64 per-user installer with bundled Python and Tk. Requires Git for Windows. This build is unsigned. Includes silent Git checks, dashboard recovery and a dedicated desktop window. No automatic client authorization or update installation. See INTEGRATIONS.md for instructions.'
+  # Publication intentionally disabled until an approved signer, signed installer/uninstaller
+  # and validated runtime inventory are integrated. An unsigned candidate is not a release.

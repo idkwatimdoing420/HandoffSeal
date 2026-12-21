@@ -45,6 +45,11 @@ try {
         finally { $stream.Dispose() }
     } finally { $hash.Dispose() }
     if ($actual -ne $expected) { throw 'The download did not match its release checksum. Try again. No installer was started.' }
+    $signature = Get-AuthenticodeSignature -LiteralPath $installer
+    if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) {
+        throw 'The installer has no valid timestamped Windows publisher signature. No installer was started. Wait for a signed release; keep Windows protection enabled.'
+    }
+    Write-Host ('Verified Windows publisher: ' + $signature.SignerCertificate.Subject)
     Write-Host 'Opening setup. Finish setup to open HandoffSeal.'
     $process = Start-Process -FilePath $installer -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw ('Setup did not finish (exit ' + $process.ExitCode + '). Run this launcher again when ready.') }
