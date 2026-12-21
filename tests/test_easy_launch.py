@@ -12,7 +12,7 @@ import projects
 class EasyLaunch(unittest.TestCase):
     def test_continue_uses_last_registered_project_without_changing_journal(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HANDOFFSEAL_HOME=tmp):
-            home = Path(tmp)
+            home = Path(tmp).resolve()
             first, second = sample(home), sample(home)
             projects.register(first, home)
             projects.register(second, home)
@@ -24,7 +24,7 @@ class EasyLaunch(unittest.TestCase):
 
     def test_unavailable_recent_never_recreates_its_journal(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HANDOFFSEAL_HOME=tmp):
-            home = Path(tmp)
+            home = Path(tmp).resolve()
             first, second = sample(home), sample(home)
             projects.register(first, home)
             projects.register(second, home)
@@ -35,7 +35,7 @@ class EasyLaunch(unittest.TestCase):
 
     def test_saved_sample_can_continue_without_new_sample(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HANDOFFSEAL_HOME=tmp):
-            home = Path(tmp)
+            home = Path(tmp).resolve()
             project = sample(home)
             before = transact(project)
             self.assertEqual(preferred_project(home), project)
@@ -44,7 +44,7 @@ class EasyLaunch(unittest.TestCase):
 
     def test_empty_home_does_not_create_project(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HANDOFFSEAL_HOME=tmp):
-            home = Path(tmp)
+            home = Path(tmp).resolve()
             self.assertIsNone(preferred_project(home))
             self.assertEqual(list(home.glob('sample-*')), [])
 
@@ -53,7 +53,7 @@ class EasyLaunch(unittest.TestCase):
         import tkinter as tk
         from install import pick
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HANDOFFSEAL_HOME=tmp):
-            home = Path(tmp)
+            home = Path(tmp).resolve()
             project = sample(home)
             before = transact(project)
             def click(root):
