@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory(prefix='Seal launcher ') as temp:
     payload = b'synthetic installer - never executed'
     checksum = hashlib.sha256(payload).hexdigest()
     mocks = r'''
-function Read-Host { return $env:TEST_REPLY }
+function Read-Host { return [string]$env:TEST_REPLY }
 function Invoke-WebRequest {
     param($Uri, $OutFile, $TimeoutSec, [switch]$UseBasicParsing)
     Write-Output ('DOWNLOAD|' + $Uri)
