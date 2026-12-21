@@ -1,7 +1,9 @@
 [Setup]
 AppId={{1CEEA898-A395-4588-8570-E9049AF926A7}
 AppName=HandoffSeal
-AppVersion=0.3.1
+AppVersion=0.3.2
+AppVerName=HandoffSeal 0.3.2
+DisableReadyPage=yes
 DefaultDirName={localappdata}\Programs\HandoffSeal
 DefaultGroupName=HandoffSeal
 DisableDirPage=yes
@@ -25,8 +27,12 @@ Source: "..\INTEGRATIONS.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\notices\*"; DestDir: "{app}\notices"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-Name: "{userprograms}\HandoffSeal"; Filename: "{app}\HandoffSeal.exe"
+Name: "{userprograms}\HandoffSeal Desktop"; Filename: "{app}\HandoffSeal.exe"
 Name: "{userdesktop}\HandoffSeal Desktop"; Filename: "{app}\HandoffSeal.exe"
 
 [Run]
 Filename: "{app}\HandoffSeal.exe"; Description: "Open HandoffSeal"; Flags: nowait postinstall skipifsilent
+
+[Messages]
+FinishedHeadingLabel=HandoffSeal is ready
+FinishedLabel=Click Finish to open HandoffSeal. Next time, use HandoffSeal Desktop on your desktop or in the Start menu. Your saved projects stay in place.

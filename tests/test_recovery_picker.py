@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from install import sample, saved_samples, install, pick
+from install import sample, saved_samples, install, pick, preferred_project
 from continuity import transact, database
 
 class RecoveryPicker(unittest.TestCase):
@@ -60,4 +60,5 @@ class RecoveryPicker(unittest.TestCase):
                 next(w for w in root.winfo_children() if isinstance(w,tk.Button)
                      and w.cget('text')=='Resume selected sample').invoke()
             with patch.object(tk.Tk,'mainloop',choose):
-                self.assertEqual(Path(pick(home)),second)
+                self.assertEqual(Path(pick(home)).resolve(),second.resolve())
+            self.assertEqual(preferred_project(home),second.resolve())
