@@ -8,9 +8,11 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import sys
+import unicodedata
 import zipfile
 
 from handoffseal import git
+import release_approval
 
 MAX_FILE = 128 * 1024 * 1024
 MAX_TOTAL = 512 * 1024 * 1024
@@ -24,12 +26,19 @@ RULES = {
     'provider-key': re.compile(rb'(?:sk-(?:proj-|ant-api\d+-|svcacct-)[A-Za-z0-9_-]{32,}|(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{36,})'),
 }
 PRIVATE_SUFFIXES = ('.sqlite','.sqlite3','.db','.pfx','.p12','.key','.pem','.kdbx')
+ZIP_SUFFIXES = ('.zip','.whl','.jar')
+OPAQUE_SUFFIXES = ('.7z','.rar','.tar','.tgz','.gz','.xz','.bz2','.zst','.lz4')
+OPAQUE_MAGIC = (b'7z\xbc\xaf\x27\x1c',b'Rar!\x1a\x07',b'\x1f\x8b',b'\xfd7zXZ\x00',b'BZh',b'\x28\xb5\x2f\xfd',b'\x04\x22\x4d\x18')
 PRIVATE_NAMES = {'handoff.json','credentials.json','secrets.json','privacy-approval.json',
                  'private-denylist.json','id_rsa','id_ed25519','.netrc'}
 
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def normalized(text):
+    return unicodedata.normalize('NFKC',text).casefold()
 
 
 def load_policy(raw):
@@ -40,7 +49,7 @@ def load_policy(raw):
         raise ValueError('Invalid private policy')
     if any(not isinstance(v,str) or not 4<=len(v)<=300 or not v.strip() or not v.isprintable() for v in value):
         raise ValueError('Invalid private policy')
-    return tuple(v.casefold() for v in value)
+    return tuple(normalized(v) for v in value)
 
 
 class Scanner:
@@ -55,12 +64,14 @@ class Scanner:
         self.findings.add((rule,sha(location.encode('utf-8','surrogateescape'))[:16]))
 
     def path(self, location):
-        name=PurePosixPath(location.replace('\\','/')).name.casefold()
+        name=normalized(PurePosixPath(location.replace('\\','/')).name)
         if (name in PRIVATE_NAMES or name.endswith(PRIVATE_SUFFIXES)
                 or name.endswith('.checkpoint.json') or name.startswith('private-handoff-')
                 or name=='.env' or (name.startswith('.env.') and name!='.env.example')):
             self.flag(location,'private-file-type')
-        if any(v in location.casefold() for v in self.policy):
+        if name.endswith(OPAQUE_SUFFIXES):
+            self.flag(location,'uninspectable-archive')
+        if any(v in normalized(location) for v in self.policy):
             self.flag(location,'owner-private-marker')
 
     def data(self, location, content, depth=0):
@@ -81,26 +92,37 @@ class Scanner:
             for rule,pattern in RULES.items():
                 if pattern.search(view):
                     self.flag(location,rule)
-        if self.policy:
-            text=content.decode('utf-8',errors='ignore').casefold()
-            utf16=content.decode('utf-16le',errors='ignore').casefold()
-            if any(v in text or v in utf16 or v.encode('utf-16le') in content.lower() for v in self.policy):
-                self.flag(location,'owner-private-marker')
+            if self.policy:
+                text=normalized(view.decode('utf-8',errors='replace'))
+                if any(v in text for v in self.policy):
+                    self.flag(location,'owner-private-marker')
         # ZIPs can contain data hidden from a raw byte scan. Do not extract to disk.
-        if location.lower().endswith(('.zip','.whl','.jar')) or content.startswith(b'PK\x03\x04'):
+        if (location.lower().endswith(ZIP_SUFFIXES) or content.startswith(b'PK\x03\x04')
+                or zipfile.is_zipfile(io.BytesIO(content))):
             if depth>=MAX_DEPTH:
                 raise ValueError('Archive nesting exceeds scan budget')
             try:
                 with zipfile.ZipFile(io.BytesIO(content)) as archive:
-                    for item in archive.infolist():
+                    entries=archive.infolist()
+                    if len(entries)>MAX_ENTRIES:
+                        raise ValueError('Archive entry budget exceeded')
+                    names=set()
+                    for item in entries:
                         p=PurePosixPath(item.filename.replace('\\','/'))
-                        if p.is_absolute() or '..' in p.parts or item.flag_bits & 1 or item.file_size>MAX_FILE:
-                            raise ValueError('Unsafe, encrypted or oversized archive entry')
+                        name=normalized(p.as_posix())
+                        kind=stat.S_IFMT(item.external_attr>>16)
+                        if (p.is_absolute() or '..' in p.parts or ':' in name
+                                or '\0' in item.orig_filename or name in names
+                                or kind not in (0,stat.S_IFREG,stat.S_IFDIR)
+                                or item.flag_bits & 1 or item.file_size>MAX_FILE):
+                            raise ValueError('Unsafe, duplicate, encrypted or oversized archive entry')
+                        names.add(name)
+                        self.path(location+'!/'+item.filename)
                         if not item.is_dir():
                             self.data(location+'!/'+item.filename,archive.read(item),depth+1)
             except (zipfile.BadZipFile,RuntimeError,NotImplementedError) as exc:
                 raise ValueError('Uninspectable ZIP artifact') from exc
-        elif location.lower().endswith(('.7z','.rar','.tar','.tgz','.gz','.xz','.bz2')):
+        elif location.lower().endswith(OPAQUE_SUFFIXES) or content.startswith(OPAQUE_MAGIC) or content[257:262]==b'ustar':
             raise ValueError('Uninspectable archive; supply the complete unpacked payload')
 
     def report(self):
@@ -116,6 +138,7 @@ def scan_git(repo, scanner, history):
         raise ValueError('Full history is required')
     commits=git(repo,'rev-list','--all','HEAD').decode().splitlines() if history else [head]
     seen=set()
+    zip_seen=set()
     for commit in commits:
         scanner.data('commit-message/'+commit,git(repo,'show','-s','--format=%B',commit))
         for record in git(repo,'ls-tree','-r','-z',commit).split(b'\0'):
@@ -128,11 +151,14 @@ def scan_git(repo, scanner, history):
             if kind!='blob' or mode=='120000':
                 scanner.flag(location,'unreviewed-link-or-submodule')
                 continue
-            if blob not in seen:
+            zip_named=location.lower().endswith(ZIP_SUFFIXES)
+            if blob not in seen or (zip_named and blob not in zip_seen):
                 if int(git(repo,'cat-file','-s',blob))>MAX_FILE:
                     raise ValueError('Oversized Git object')
                 scanner.data(location,git(repo,'cat-file','blob',blob))
                 seen.add(blob)
+                if zip_named:
+                    zip_seen.add(blob)
     return head,sorted(commits),len(seen)
 
 
@@ -186,14 +212,26 @@ def main(argv=None):
     modes=p.add_mutually_exclusive_group()
     modes.add_argument('--public-source',action='store_true',help='Trusted pre-push source admission with private policy')
     modes.add_argument('--release',action='store_true')
-    p.add_argument('--approval',type=Path,help='Private owner review receipt; not a source file')
+    modes.add_argument('--prepare-approval',type=Path,help='Create unsigned private review request; never authorizes release')
+    p.add_argument('--target',help='Exact release destination, e.g. github.com/example/project@v1.2.3')
+    p.add_argument('--approval',type=Path,help='Private signed owner review receipt; not a source file')
+    p.add_argument('--signature',type=Path,help='Detached owner review signature')
     args=p.parse_args(argv)
     try:
+        args.repo=Path(git(args.repo,'rev-parse','--show-toplevel').decode().strip()).resolve()
         policy=load_policy(os.environ.get(POLICY_ENV))
         if args.public_source and (not policy or not args.history or git(args.repo,'status','--porcelain','--untracked-files=no')):
             raise ValueError('Public source requires private policy, full history and clean tracked checkout')
-        if args.release and (not policy or not args.history or not args.artifact or not args.artifact_dir or not args.approval):
-            raise ValueError('Release requires private policy, full history, final artifact, unpacked payload and exact approval')
+        review=args.release or args.prepare_approval is not None
+        if review and (not policy or not args.history or not args.artifact or not args.artifact_dir or not args.target
+                       or git(args.repo,'status','--porcelain','--untracked-files=no')):
+            raise ValueError('Review requires private policy, full history, final artifact, unpacked payload, clean checkout and exact destination')
+        if args.release and (not args.approval or not args.signature):
+            raise ValueError('Release requires authenticated owner approval')
+        if not args.release and (args.approval or args.signature):
+            raise ValueError('Approval material is accepted only in release mode')
+        if not review and args.target:
+            raise ValueError('Destination belongs to the owner review')
         scanner=Scanner(policy)
         head,commits,blobs=scan_git(args.repo,scanner,args.history)
         inventory=scan_artifacts(scanner,args.artifact,args.artifact_dir)
@@ -201,22 +239,26 @@ def main(argv=None):
         report=scanner.report()
         report.update(commit=head,commits_checked=len(commits),git_blobs_checked=blobs,
                       private_policy_configured=bool(policy),review_scope=scope,
-                      release_eligible=False,public_source_eligible=args.public_source and not scanner.findings)
-        if args.release:
-            if args.approval.resolve().is_relative_to(args.repo.resolve()):
-                raise ValueError('Approval receipt must remain outside the public checkout')
-            if git(args.repo,'status','--porcelain','--untracked-files=no'):
-                raise ValueError('Release checkout has tracked changes')
-            receipt=json.loads(args.approval.read_text(encoding='utf-8'))
-            expected={'decision':'allow-publication','scope':'public-release','commit':head,'review_scope':scope}
-            if receipt!=expected:
-                raise ValueError('Approval does not bind the exact commit and artifact inventory')
-            report['release_eligible']=not scanner.findings
+                      release_eligible=False,privacy_release_eligible=False,publication_authorized=False,
+                      owner_approval_verified=False,approval_prepared=False,
+                      public_source_eligible=args.public_source and not scanner.findings)
+        if review and not scanner.findings:
+            # A moving checkout cannot authorize a previously scanned tree.
+            if git(args.repo,'rev-parse','HEAD').decode().strip()!=head or git(args.repo,'status','--porcelain','--untracked-files=no'):
+                raise ValueError('Release checkout changed during review')
+            if args.prepare_approval:
+                release_approval.prepare(args.repo,args.prepare_approval,head,scope,args.target)
+                report['approval_prepared']=True
+            else:
+                release_approval.verify(args.repo,args.approval,args.signature,head,scope,args.target)
+                report['owner_approval_verified']=True
+                # This is ONLY the privacy gate, not signing or publishing admission.
+                report['privacy_release_eligible']=report['release_eligible']=True
         print(json.dumps(report,indent=2))
         return int(bool(scanner.findings))
     except Exception:
         # Private terms, subprocess output and filesystem paths must never enter public logs.
-        print(json.dumps({'status':'BLOCKED','release_eligible':False,'public_source_eligible':False,'reason':'missing, invalid or uninspectable input'}))
+        print(json.dumps({'status':'BLOCKED','release_eligible':False,'privacy_release_eligible':False,'publication_authorized':False,'owner_approval_verified':False,'public_source_eligible':False,'reason':'missing, invalid or uninspectable input'}))
         return 2
 
 

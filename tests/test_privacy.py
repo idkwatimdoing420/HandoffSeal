@@ -12,6 +12,7 @@ import zipfile
 
 import privacy_access as access
 import privacy_gate as gate
+import release_approval as approval
 import projects
 from continuity import transact
 from install import sample
@@ -102,9 +103,12 @@ class GateTests(unittest.TestCase):
         self.run_git('add','-A')
         self.run_git('-c','user.name=Example','-c','user.email=example@example.invalid','-c','commit.gpgsign=false','commit','-qm',msg)
 
-    def run_gate(self,*args,policy=None):
+    def run_gate(self,*args,policy=None,owner_key=None):
         env=dict(os.environ)
         env.pop(gate.POLICY_ENV,None)
+        env.pop(approval.OWNER_KEY_ENV,None)
+        if owner_key is not None:
+            env[approval.OWNER_KEY_ENV]=str(owner_key)
         if policy is not None:
             env[gate.POLICY_ENV]=json.dumps(policy)
         buffer=io.StringIO()
@@ -146,26 +150,142 @@ class GateTests(unittest.TestCase):
         scanner.data('prefix.bin',('note'+'s'+'k-proj-'+'x'*40).encode())
         self.assertTrue(any(f['rule']=='provider-key' for f in scanner.report()['findings']))
 
-    def test_release_fails_without_policy_and_exact_approval(self):
+    def test_private_markers_in_utf16_and_unicode_aliases(self):
+        marker='fictional-'+'sensitive'
+        for encoding in ('utf-16le','utf-16be'):
+            for offset in (b'',b'X'):
+                scanner=gate.Scanner(gate.load_policy(json.dumps([marker])))
+                scanner.data('synthetic.bin',offset+marker.upper().encode(encoding))
+                self.assertTrue(scanner.findings)
+        scanner=gate.Scanner(gate.load_policy(json.dumps([marker])))
+        scanner.data('test.txt',marker.translate(str.maketrans(
+            {chr(c):chr(c+0xfee0) for c in range(ord('a'),ord('z')+1)})).encode())
+        self.assertTrue(scanner.findings)
+
+    def test_zip_appended_to_executable_and_unsafe_members(self):
+        artifact=self.root/'candidate.exe'
+        artifact.write_bytes(b'MZ fictional executable')
+        marker='fictional-'+'hidden-member'
+        with zipfile.ZipFile(artifact,'a',compression=zipfile.ZIP_DEFLATED) as z:
+            z.writestr('nested/data.txt',marker)
+        self.assertEqual(self.run_gate('--artifact',artifact,policy=[marker])[0],1)
+        for names in [('C:/unsafe.txt',),('Fiction.txt','fiction.txt'),('../outside.txt',)]:
+            with self.subTest(names=names):
+                with zipfile.ZipFile(artifact,'w') as z:
+                    for name in names:
+                        z.writestr(name,'synthetic text')
+                self.assertEqual(self.run_gate('--artifact',artifact)[0],2)
+        with zipfile.ZipFile(artifact,'w') as z:
+            info=zipfile.ZipInfo('link')
+            info.create_system=3
+            info.external_attr=(0o120777<<16)
+            z.writestr(info,'fictional target')
+        self.assertEqual(self.run_gate('--artifact',artifact)[0],2)
+
+    def test_archive_alias_and_opaque_magic_fail_closed(self):
+        artifact=self.root/'data.bin'
+        artifact.write_bytes(bytes.fromhex('1f8b')+b'fictional opaque archive')
+        self.assertEqual(self.run_gate('--artifact',artifact)[0],2)
+        # Scanning the same blob as a plain file must not skip its archive alias.
+        (self.repo/'a.txt').write_text('fictional text')
+        (self.repo/'z.zip').write_text('fictional text')
+        self.commit('Synthetic invalid archive alias')
+        self.assertEqual(self.run_gate('--history')[0],2)
+
+    def release_fixture(self):
         artifact=self.root/'candidate.exe'
         artifact.write_bytes(b'synthetic artifact')
         unpacked=self.root/'installed'
         unpacked.mkdir()
         (unpacked/'program.txt').write_text('synthetic unpacked source')
         receipt=self.root/'review.json'
-        args=('--history','--artifact',artifact,'--artifact-dir',unpacked)
-        marker='fictional-'+'denied-marker'
-        self.assertEqual(self.run_gate(*args,'--release','--approval',receipt)[0],2)
-        code,report,_=self.run_gate(*args,policy=[marker])
+        signature=receipt.with_suffix('.json.sig')
+        target='github.com/example/project@v1.2.3'
+        args=('--history','--artifact',artifact,'--artifact-dir',unpacked,'--target',target)
+        policy=['fictional-'+'denied-marker']
+        return artifact,unpacked,receipt,signature,target,args,policy
+
+    def synthetic_key(self,name):
+        key=self.root/name
+        subprocess.run(['ssh-keygen','-q','-t','ed25519','-N','','-f',str(key)],
+                       check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20)
+        return key,key.with_suffix('.pub')
+
+    def sign(self,receipt,key):
+        # Sign only disposable fictional fixtures. Production owner keys are never used by tests.
+        signature=receipt.with_suffix('.json.sig')
+        if signature.exists():
+            signature.unlink()
+        subprocess.run(['ssh-keygen','-Y','sign','-f',str(key),'-n',approval.NAMESPACE,str(receipt)],
+                       check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20)
+
+    def test_release_fails_without_policy_and_authentic_approval(self):
+        artifact,unpacked,receipt,signature,target,args,policy=self.release_fixture()
+        release=('--release','--approval',receipt,'--signature',signature)
+        self.assertEqual(self.run_gate(*args,*release)[0],2)
+        self.assertEqual(self.run_gate(*args,'--prepare-approval',receipt)[0],2)
+        code,report,_=self.run_gate(*args,'--prepare-approval',receipt,policy=policy)
         self.assertEqual(code,0)
+        self.assertTrue(report['approval_prepared'])
         self.assertFalse(report['release_eligible'])
-        receipt.write_text(json.dumps(dict(decision='allow-publication',scope='public-release',commit=report['commit'],review_scope=report['review_scope'])))
-        code,report,_=self.run_gate(*args,'--release','--approval',receipt,policy=[marker])
+        self.assertFalse(report['publication_authorized'])
+        self.assertEqual(self.run_gate(*args,'--prepare-approval',receipt,policy=policy)[0],2)
+        self.assertEqual(self.run_gate(*args,'--release','--approval',receipt,policy=policy)[0],2)
+        self.assertEqual(self.run_gate(*args,*release,policy=policy)[0],2)
+        key,pub=self.synthetic_key('owner-review')
+        self.sign(receipt,key)
+        self.assertEqual(self.run_gate(*args,*release,policy=policy)[0],2)
+        code,report,_=self.run_gate(*args,*release,policy=policy,owner_key=pub)
         self.assertEqual(code,0)
-        self.assertTrue(report['release_eligible'])
-        self.assertEqual(self.run_gate(*args,'--release','--approval',receipt,policy=[marker+'-extra'])[0],2)
+        self.assertTrue(report['privacy_release_eligible'])
+        self.assertTrue(report['owner_approval_verified'])
+        self.assertFalse(report['publication_authorized'])
+        self.assertEqual(self.run_gate(*args,*release,policy=policy+['extra-marker'],owner_key=pub)[0],2)
+        wrong_target=(*args[:-1],'github.com/example/project@v1.2.4')
+        self.assertEqual(self.run_gate(*wrong_target,*release,policy=policy,owner_key=pub)[0],2)
         artifact.write_bytes(b'changed after review')
-        self.assertEqual(self.run_gate(*args,'--release','--approval',receipt,policy=[marker])[0],2)
+        self.assertEqual(self.run_gate(*args,*release,policy=policy,owner_key=pub)[0],2)
+        artifact.write_bytes(b'synthetic artifact')
+        (unpacked/'program.txt').write_text('changed installed payload')
+        self.assertEqual(self.run_gate(*args,*release,policy=policy,owner_key=pub)[0],2)
+
+    def test_forged_expired_tampered_and_in_checkout_owner_approval_rejected(self):
+        artifact,unpacked,receipt,signature,target,args,policy=self.release_fixture()
+        release=('--release','--approval',receipt,'--signature',signature)
+        code,_,_=self.run_gate(*args,'--prepare-approval',receipt,policy=policy)
+        self.assertEqual(code,0)
+        key,pub=self.synthetic_key('owner-review')
+        other,other_pub=self.synthetic_key('unrelated-reviewer')
+        self.sign(receipt,other)
+        self.assertEqual(self.run_gate(*args,*release,policy=policy,owner_key=pub)[0],2)
+        self.sign(receipt,key)
+        self.assertEqual(self.run_gate(*args,*release,policy=policy,owner_key=other_pub)[0],2)
+        original=receipt.read_bytes()
+        receipt.write_bytes(original+b' ')
+        self.assertEqual(self.run_gate(*args,*release,policy=policy,owner_key=pub)[0],2)
+        receipt.write_bytes(original)
+        inside=self.repo/'owner.pub'
+        inside.write_bytes(pub.read_bytes())
+        self.assertEqual(self.run_gate(*args,*release,policy=policy,owner_key=inside)[0],2)
+        inside.unlink()
+        value=json.loads(original)
+        value['expires_at']='2000-01-01T00:00:00+00:00'
+        receipt.write_text(json.dumps(value))
+        self.sign(receipt,key)
+        self.assertEqual(self.run_gate(*args,*release,policy=policy,owner_key=pub)[0],2)
+        value['expires_at']='2099-01-01T00:00:00+00:00'
+        receipt.write_text(json.dumps(value))
+        self.sign(receipt,key)
+        self.assertEqual(self.run_gate(*args,*release,policy=policy,owner_key=pub)[0],2)
+
+    def test_private_findings_cannot_prepare_approval(self):
+        artifact,unpacked,receipt,signature,target,args,policy=self.release_fixture()
+        artifact.write_bytes(policy[0].encode())
+        code,report,output=self.run_gate(*args,'--prepare-approval',receipt,policy=policy)
+        self.assertEqual(code,1)
+        self.assertFalse(report['approval_prepared'])
+        self.assertFalse(receipt.exists())
+        self.assertNotIn(policy[0],output)
 
     def test_public_source_admission_requires_private_policy_history_clean_checkout(self):
         marker='fictional-'+'private-source'
