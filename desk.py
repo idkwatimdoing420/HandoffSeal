@@ -92,6 +92,8 @@ def server(repo):
                 pass
 
         def do_GET(self):
+            if self.path == '/health' and self.headers.get('Host') == app.host:
+                return self.send(200,b'OK','text/plain')
             files = {'/': ('desk.html','text/html; charset=utf-8'),
                      '/desk.css': ('desk.css','text/css'), '/desk.js': ('desk.js','text/javascript')}
             if self.path not in files or self.headers.get('Host') != app.host:
@@ -125,7 +127,7 @@ def server(repo):
                 token = data.get('token')
                 require(op == 'read' or isinstance(token,str), 'Refresh before saving')
                 view = transact(repo, data.get('entry') if op == 'record' else None,
-                                data.get('bundle') if op == 'restore' else None, token)
+                                data.get('bundle') if op == 'restore' else None, token, existing_only=True)
                 configs = {key: integrations.client_config(repo,key) for key in integrations.AGENTS}
                 self.send(200, dict(view, brief=brief(view), name=Path(repo).resolve().name,
                                     coverage=automation.coverage(view), trends=performance.trends(view),
@@ -141,7 +143,7 @@ def server(repo):
 
         def _snapshot(self):
             try:
-                transact(repo)
+                transact(repo, existing_only=True)
             except (ValueError, OSError, sqlite3.Error, subprocess.CalledProcessError):
                 # A transient Git lock must not stop the server. Reads still report errors.
                 pass
