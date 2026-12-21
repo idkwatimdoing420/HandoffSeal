@@ -87,3 +87,7 @@ Open **Connections** in the current project. The selected profile shows whether 
 **Test local bridge** starts HandoffSeal's own CLI, requests the tool list and reads the local handoff. It never launches a provider, sends notes over the network or counts as a client connection. **Copy verification prompt** gives the client a read-only request. After sending it in the client, choose **Check again**. Look for a new time and compare the returned seal with your project.
 
 The last successful read time and journal seal live in the local project database, separate from exported evidence. Any local MCP process using that profile can produce this record. It does not authenticate a provider, prove a user is signed in or indicate a persistent connection. No passwords or provider tokens are needed by the dashboard.
+
+### Connection setup in the desktop
+
+The Connections panel checks local command availability asynchronously and shows the last read recorded for each profile, including whether the seal matches the displayed journal. A detected executable is not proof of authorization or an online account. Choose the specific client and click **Connect** to review the project-sharing confirmation and reveal its scoped configuration. Canceling leaves provider settings unchanged. Install or register the client only with the official instructions; ChatGPT still needs an authorized, running private tunnel. The local bridge check never counts as a provider read.

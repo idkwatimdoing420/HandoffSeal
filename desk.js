@@ -11,6 +11,8 @@ const types = {
   permission:['Permission','deny allow','Record an owner decision for an action ID. Allow expires on drift. This never grants access.']
 };
 let view, page='Requirements', bench, stale=true;
+let readRequest=null, retryTimer=null, retryDelay=1000, writing=false, generation=0;
+let draftToken=null, draftBlocked=false;
 function el(tag,content,cls){
   const node=document.createElement(tag);
   node.textContent=content;
@@ -18,43 +20,94 @@ function el(tag,content,cls){
   return node;
 }
 async function api(op,extra={}){
-  let res;
-  try{res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Session':secret},body:JSON.stringify({op,...extra}),signal:AbortSignal.timeout(20000)})}
-  catch{
-    const err=new Error('Cannot reach HandoffSeal. Click Refresh to retry. If the server stopped, reopen HandoffSeal, select the same project or sample and use the new tab. Check History before repeating a save.');
+  let res, data;
+  try{
+    res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Session':secret},
+      body:JSON.stringify({op,...extra}),signal:AbortSignal.timeout(20000)});
+    data=await res.json();
+  }catch{
+    const err=new Error('Cannot reach HandoffSeal. Retrying journal reads automatically. If the desktop stopped, reopen the same project and use its new desk window. Check History before repeating any save.');
     err.disconnected=true;
     throw err;
   }
-  const data=await res.json();
-  if(!res.ok) throw Error(data.error);
+  if(!res.ok){
+    const err=new Error(data.error||'Request failed');
+    err.invalidSession=res.status===403;
+    throw err;
+  }
   return data;
+}
+function scheduleRetry(){
+  if(retryTimer!==null)return;
+  retryTimer=setTimeout(()=>{retryTimer=null;refresh()},retryDelay);
+  retryDelay=Math.min(retryDelay*2,30000);
+}
+function stopRetry(){
+  if(retryTimer!==null)clearTimeout(retryTimer);
+  retryTimer=null;retryDelay=1000;
 }
 function error(e){
   stale=true;
   $('error').hidden=false;
   $('error').textContent=e.message;
-  $('connection').textContent=e.disconnected?'Disconnected':'Refresh required';
-  $('error').scrollIntoView({block:'center'});
+  $('connection').textContent=e.disconnected?'Reconnecting…':e.invalidSession?'Reopen desktop':'Refresh required';
   lockEdits();
   $('state').textContent='Refresh required';
+  if(e.disconnected)scheduleRetry();
+  else if(e.invalidSession)stopRetry();
 }
 async function refresh(){
-  try{view=await api('read');stale=false;render()}catch(e){error(e)}
+  if(writing)return false;
+  if(readRequest)return readRequest;
+  if(retryTimer!==null){clearTimeout(retryTimer);retryTimer=null}
+  const started=generation;
+  readRequest=(async()=>{
+    try{
+      const next=await api('read');
+      if(writing||started!==generation)return false;
+      const changed=!view||next.token!==view.token||stale;
+      view=next;stale=false;stopRetry();
+      if(dialog.open && draftToken!==next.token){
+        draftBlocked=true;
+        $('warning').textContent='The journal or checkout changed. Your draft is preserved. Cancel and review History before opening a new update.';
+      }
+      if(changed)render();
+      else lockEdits();
+      return true;
+    }catch(e){if(!writing&&started===generation)error(e);return false}
+    finally{readRequest=null}
+  })();
+  return readRequest;
 }
 function lockEdits(){
   document.querySelectorAll('#add,#load,#panel .row button').forEach(button=>{
-    button.disabled=stale;
+    button.disabled=stale||writing;
     button.title=stale?'Refresh the project before editing':'';
   });
+  $('form').querySelector('button.primary').disabled=stale||writing||draftBlocked;
+  $('cancel').disabled=writing;
+  $('copy').disabled=writing;
+  $('save').disabled=writing;
+}
+function beginWrite(){
+  if(stale||writing)return false;
+  writing=true;generation++;lockEdits();return true;
+}
+function endWrite(){
+  writing=false;lockEdits();
+  if(stale)scheduleRetry();
 }
 function openForm(kind='require',key=''){
-  if(stale)return;
+  if(stale||writing)return;
+  draftToken=view.token;
+  draftBlocked=false;
   $('kind').value=kind;
   options();
   $('key').value=key;
   $('agent').value='';
   $('note').value=$('warning').textContent='';
   dialog.showModal();
+  lockEdits();
 }
 function options(){
   const [,values,hint]=types[$('kind').value];
@@ -142,37 +195,51 @@ for(const label of ['Requirements','Tasks','Conflicts','Scorecards','Trends','Re
   document.querySelector('nav').append(btn);
 }
 $('kind').onchange=options;
-$('refresh').onclick=refresh;
+$('refresh').onclick=()=>refresh();
 $('add').onclick=()=>openForm();
 $('cancel').onclick=()=>dialog.close();
+dialog.addEventListener('cancel',e=>{if(writing)e.preventDefault()});
 $('form').onsubmit=async e=>{
   e.preventDefault();
+  if(draftBlocked||!beginWrite())return;
   const entry=Object.fromEntries(['kind','key','value','agent','note'].map(k=>[k,$(k).value.trim()]));
   try{
-    view=await api('record',{entry,token:view.token});
+    view=await api('record',{entry,token:draftToken});
     page=({task:'Tasks',permission:'Permissions',checkpoint:'History'})[entry.kind]||'Requirements';
-    dialog.close();render();
-  }catch(err){$('warning').textContent=err.message;if(err.disconnected||err.message.includes('Refresh'))error(err)}
+    dialog.close();stale=false;stopRetry();render();
+  }catch(err){
+    $('warning').textContent=err.message;
+    if(err.disconnected||err.invalidSession||err.message.includes('Refresh')){
+      draftBlocked=true;
+      $('warning').textContent='Save not confirmed. Your draft is preserved but cannot be resent. Cancel and check History before opening a new update.';
+      error(err);
+    }
+  }finally{endWrite()}
 };
 $('copy').onclick=async()=>{
-  try{view=await api('read');stale=false;render();await navigator.clipboard.writeText(view.brief);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy handoff',1700)}catch(e){error(e)}
+  if(!await refresh())return;
+  try{await navigator.clipboard.writeText(view.brief);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy handoff',1700)}
+  catch{$('copy').textContent='Clipboard unavailable'}
 };
 $('save').onclick=async()=>{
-  try{
-    view=await api('read');stale=false;render();
-    const a=el('a','');
-    a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'handoffseal/1',events:view.history,seal:view.seal},null,2)],{type:'application/json'}));
-    a.download='handoff-'+view.seal.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-  }catch(e){error(e)}
+  if(!await refresh())return;
+  const a=el('a','');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'handoffseal/1',events:view.history,seal:view.seal},null,2)],{type:'application/json'}));
+  a.download='handoff-'+view.seal.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 };
 $('load').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
   const file=e.target.files[0];e.target.value='';
-  if(!file||!confirm('Append trusted history from '+file.name+'? Check the source and seal first.'))return;
-  try{view=await api('restore',{bundle:JSON.parse(await file.text()),token:view.token});render()}catch(err){error(err)}
+  if(!file||stale||!confirm('Append trusted history from '+file.name+'? Check the source and seal first.'))return;
+  const token=view.token;
+  if(!beginWrite())return;
+  try{view=await api('restore',{bundle:JSON.parse(await file.text()),token});stale=false;stopRetry();render()}
+  catch(err){error(err)}
+  finally{endWrite()}
 };
 lockEdits();
 refresh();
+window.addEventListener('online',()=>{if(stale)refresh()});
 
 function showTrends(panel){
   const {months,agents}=view.trends;
@@ -212,7 +279,8 @@ function showRecovery(panel){
     if(!rows.length)area.textContent='No saved copies yet.';
   }).catch(e=>{area.textContent=e.message});
 }
-let selectedClient='claude';
+let selectedClient='claude', connectionCache=null, connectionRequest=null;
+const approvedSetup=new Set();
 function showConnections(panel){
   const select=el('select','');
   select.setAttribute('aria-label','AI client');
@@ -224,7 +292,7 @@ function showConnections(panel){
   const check=el('button','Test local bridge'),result=el('p','');
   status.setAttribute('aria-live','polite');
   result.setAttribute('role','status');
-  let data;
+  let data=connectionCache;
   const quote=s=>"'"+s.replaceAll("'","''")+"'";
   function copy(label,text){
     const btn=el('button',label);
@@ -236,7 +304,8 @@ function showConnections(panel){
     const agent=select.value, c=view.clients[agent], d=data.profiles[agent], windows=data.windows;
     const name='handoffseal-'+data.key;
     const time=d.read?new Date(d.read.time).toLocaleString():'';
-    status.replaceChildren(el('p',data.project),el('b',d.path?'Found '+d.program:d.program+' not found on this computer'),
+    const state=d.read?(d.read.seal===view.seal?'Read verified against current journal':'Read recorded · older journal'):(d.path?'Installed · not verified':'Not detected · not verified');
+    status.replaceChildren(el('p',data.project),el('b',state),el('p',d.path?'Found '+d.program:d.program+' not found on this computer'),
       el('p',d.path||'Check installation or restart HandoffSeal after changing PATH.'),
       el('b',d.read?'Last handoff served · '+time:'No client read recorded'),
       el('p',d.read?'Journal '+d.read.seal.slice(0,14)+(d.read.seal===view.seal?' · latest journal':' · older journal')+' · Local activity under this profile does not confirm an account is online.':'A successful client request will appear here. Local tests are listed separately.'));
@@ -255,6 +324,19 @@ function showConnections(panel){
       }
     }
     steps.append(el('h3','2 · Connect this project'));
+    if(!approvedSetup.has(agent)){
+      const connect=el('button','Connect '+labels[agent],'primary');
+      connect.onclick=()=>{
+        if(confirm('Continue setup for '+labels[agent]+' with this project only? The client may receive notes, Git state, tasks, permissions and evidence. This opens instructions; it does not authorize the provider or change client settings.')){
+          approvedSetup.add(agent);draw();
+        }
+      };
+      steps.append(el('p','Review the project and client first. HandoffSeal will not register a server, sign in or grant access automatically.'),connect);
+      return;
+    }
+    const forget=el('button','Cancel connection setup');
+    forget.onclick=()=>{approvedSetup.delete(agent);draw()};
+    steps.append(forget);
     let command;
     if(agent==='chatgpt'){
       steps.append(el('p','Use this stdio command and argument array with an authorized Secure MCP Tunnel. Select the tunnel when adding a custom MCP server in ChatGPT. Keep credentials out of this dashboard.'));
@@ -274,7 +356,11 @@ function showConnections(panel){
   }
   async function loadStatus(){
     scan.disabled=true;
-    try{data=await api('connections');draw()}
+    try{
+      if(!connectionRequest)connectionRequest=api('connections').finally(()=>{connectionRequest=null});
+      data=connectionCache=await connectionRequest;
+      if(panel.contains(select))draw();
+    }
     catch(e){status.textContent=e.message;steps.replaceChildren();data=null}
     finally{scan.disabled=false}
   }
@@ -287,21 +373,9 @@ function showConnections(panel){
     finally{check.disabled=false;select.disabled=false}
   };
   panel.append(select,status,scan,check,result,steps);
-  loadStatus();
+  if(data)draw();else loadStatus();
 }
-// An agent may be writing through MCP while this dashboard stays open.
-// Preserve any draft and never replace its optimistic write token.
-setInterval(async()=>{
-  if(!view || document.hidden || dialog.open || stale)return;
-  const before=view;
-  try{
-    const next=await api('read');
-    if(view!==before || dialog.open || stale)return;
-    if(next.token!==before.token){
-      view=next;
-      render();
-    }
-  }catch(e){
-    if(view===before && !dialog.open)error(e);
-  }
+// Poll fresh journal reads only. Never retry a journal write or replace a draft token.
+setInterval(()=>{
+  if(!document.hidden&&!writing&&!stale&&!dialog.open)refresh();
 },30000);
