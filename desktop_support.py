@@ -28,7 +28,7 @@ def desktop_lock(home):
             db.execute('BEGIN EXCLUSIVE')
         except sqlite3.OperationalError as exc:
             code = getattr(exc, 'sqlite_errorcode', None)
-            if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) and not (code is None and 'locked' in str(exc).lower()):
+            if code not in (getattr(sqlite3,'SQLITE_BUSY',5), getattr(sqlite3,'SQLITE_LOCKED',6)) and not (code is None and 'locked' in str(exc).lower()):
                 raise
             yield False
         else:
