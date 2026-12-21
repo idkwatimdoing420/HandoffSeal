@@ -112,6 +112,16 @@ def preferred_project(home):
 
 
 def pick(home):
+    # Tk callbacks can form reference cycles. Dispose of closed picker objects on
+    # their owning thread before the dashboard starts its background workers.
+    import gc
+    try:
+        return _pick(home)
+    finally:
+        gc.collect()
+
+
+def _pick(home):
     import projects
     import sqlite3
     import tkinter as tk

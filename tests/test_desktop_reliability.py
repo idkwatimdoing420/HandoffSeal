@@ -144,7 +144,9 @@ class Reliability(unittest.TestCase):
     def test_native_tray_fallback_or_clean_close(self):
         import tkinter as tk
         from wintray import Tray
+        import gc
         root=tk.Tk()
+        tray=None
         try:
             try:
                 tray=Tray(root,lambda:None)
@@ -155,3 +157,6 @@ class Reliability(unittest.TestCase):
             self.assertFalse(tray.active)
         finally:
             root.destroy()
+            # ctypes WNDPROC closures retain Tk references until cyclic collection.
+            del tray, root
+            gc.collect()
