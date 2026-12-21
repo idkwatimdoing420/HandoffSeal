@@ -21,7 +21,7 @@ RULES = {
     'private-key': re.compile(rb'-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----'),
     'github-token': re.compile(rb'(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})'),
     'cloud-access-key': re.compile(rb'(?:AKIA|ASIA)[A-Z0-9]{16}'),
-    'provider-key': re.compile(rb'sk-(?:proj-|ant-api\d+-)?[A-Za-z0-9_-]{36,}'),
+    'provider-key': re.compile(rb'(?:sk-(?:proj-|ant-api\d+-|svcacct-)[A-Za-z0-9_-]{32,}|(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{36,})'),
 }
 PRIVATE_SUFFIXES = ('.sqlite','.sqlite3','.db','.pfx','.p12','.key','.pem','.kdbx')
 PRIVATE_NAMES = {'handoff.json','credentials.json','secrets.json','privacy-approval.json',
@@ -69,9 +69,18 @@ class Scanner:
         self.bytes+=len(content)
         if len(content)>MAX_FILE or self.bytes>MAX_TOTAL or self.count>MAX_ENTRIES:
             raise ValueError('Scan budget exceeded; partition and review before release')
-        for rule,pattern in RULES.items():
-            if pattern.search(content) or pattern.search(content.replace(b'\0',b'')):
-                self.flag(location,rule)
+        # Inspect raw bytes and actual UTF-16 code units, not arbitrary NUL-deletion
+        # (which may concatenate unrelated binary strings into apparent credentials).
+        def views():
+            yield content
+            if b'\0' in content:
+                for encoding in ('utf-16le','utf-16be'):
+                    for offset in (0,1):
+                        yield content[offset:].decode(encoding,errors='replace').encode('utf-8')
+        for view in views():
+            for rule,pattern in RULES.items():
+                if pattern.search(view):
+                    self.flag(location,rule)
         if self.policy:
             text=content.decode('utf-8',errors='ignore').casefold()
             utf16=content.decode('utf-16le',errors='ignore').casefold()

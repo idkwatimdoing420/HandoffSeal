@@ -135,6 +135,17 @@ class GateTests(unittest.TestCase):
         self.assertNotIn(synthetic,output)
         self.assertTrue(any(f['rule']=='github-token' for f in report['findings']))
 
+    def test_binary_credential_scan_preserves_token_boundaries_and_utf16(self):
+        scanner=gate.Scanner()
+        scanner.data('synthetic.bin',('task-'+'x'*40).encode())
+        self.assertEqual(scanner.report()['finding_count'],0)
+        key='s'+'k-'+'x'*40
+        scanner.data('utf16.bin',b'X'+key.encode('utf-16le'))
+        self.assertTrue(any(f['rule']=='provider-key' for f in scanner.report()['findings']))
+        scanner=gate.Scanner()
+        scanner.data('prefix.bin',('note'+'s'+'k-proj-'+'x'*40).encode())
+        self.assertTrue(any(f['rule']=='provider-key' for f in scanner.report()['findings']))
+
     def test_release_fails_without_policy_and_exact_approval(self):
         artifact=self.root/'candidate.exe'
         artifact.write_bytes(b'synthetic artifact')
