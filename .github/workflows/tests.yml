@@ -3,6 +3,18 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  privacy-and-ip-protection:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Privacy and Intellectual Property Protection Gate
+        run: python privacy_gate.py --repo . --history
+
   test:
     strategy:
       matrix:
@@ -32,7 +44,7 @@ jobs:
           dir /b /ad "%HANDOFFSEAL_HOME%\app-*" || exit /b 1
 
   windows-installer:
-    needs: test
+    needs: [test, privacy-and-ip-protection]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -77,6 +89,12 @@ jobs:
           if (!$rejected -or !(Test-Path dist/rejected-signature-audit.json)) { throw 'Candidate failed to prove signed-release admission is fail-closed' }
           $audit = Get-Content dist/rejected-signature-audit.json -Raw | ConvertFrom-Json
           if ($audit.release_eligible -or $audit.blocked -lt 1) { throw 'Unsigned candidate incorrectly admitted' }
+      - name: Privacy and Intellectual Property Protection Gate for candidate payload
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'Programs/HandoffSeal'
+          python privacy_gate.py --repo . --artifact dist/HandoffSeal-Setup.exe --artifact dist/HandoffSeal-Setup.sha256 --artifact dist/signature-audit.json --artifact dist/rejected-signature-audit.json --artifact-dir $root
+          if ($LASTEXITCODE -ne 0) { throw 'Privacy gate blocked candidate upload' }
       - uses: actions/upload-artifact@v4
         with:
           name: HandoffSeal-Windows-UNSIGNED-CANDIDATE-DO-NOT-INSTALL

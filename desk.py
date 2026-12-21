@@ -11,6 +11,7 @@ import threading
 import automation
 import performance
 import integrations
+import privacy_access
 
 from actions import parse
 from continuity import OPTIONS, brief, bundle, transact, require
@@ -111,6 +112,10 @@ def server(repo):
                 data = parse(self.rfile.read(size))
                 require(isinstance(data, dict), 'Expected object')
                 op = data.get('op')
+                if op == 'privacy-change':
+                    require(set(data)=={'op','provider','mode','confirm'} and data['confirm'] is True,
+                            'Confirm this specific local sharing decision')
+                    return self.send(200, privacy_access.set_access(repo,data['provider'],data['mode']))
                 if op == 'connections':
                     return self.send(200, integrations.connections(repo))
                 if op == 'check-bridge':

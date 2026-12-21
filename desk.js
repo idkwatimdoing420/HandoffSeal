@@ -225,7 +225,7 @@ $('save').onclick=async()=>{
   if(!await refresh())return;
   const a=el('a','');
   a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'handoffseal/1',events:view.history,seal:view.seal},null,2)],{type:'application/json'}));
-  a.download='handoff-'+view.seal.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  a.download='private-handoff-'+view.seal.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 };
 $('load').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
@@ -310,6 +310,30 @@ function showConnections(panel){
       el('b',d.read?'Last handoff served · '+time:'No client read recorded'),
       el('p',d.read?'Journal '+d.read.seal.slice(0,14)+(d.read.seal===view.seal?' · latest journal':' · older journal')+' · Local activity under this profile does not confirm an account is online.':'A successful client request will appear here. Local tests are listed separately.'));
     steps.replaceChildren();
+    const mode=data.privacy?.ai_sharing?.[agent]||'deny';
+    const shareLabel={deny:'Denied',read:'Read-only', 'read-write':'Read and record'}[mode];
+    const privacyBox=el('div','','notice');
+    privacyBox.append(el('h3','Privacy & sharing'),el('b','AI-provider sharing: '+shareLabel),
+      el('p','This decision applies only to this project and the selected profile. Sharing can send journal notes, Git state, tasks and evidence to the authorized client and its provider. A profile is not proof of the account identity.'),
+      el('b','Public publication: disabled'),el('p','HandoffSeal never publishes project journals. Local handoff copies and bundles are private; do not upload them publicly. Revoking prevents new MCP requests but cannot recall data already shared.'));
+    const choice=el('select','');
+    choice.setAttribute('aria-label','AI sharing permission');
+    for(const [v,label] of Object.entries({deny:'Deny / revoke',read:'Allow handoff reads only','read-write':'Allow reads and journal progress'}))choice.add(new Option(label,v));
+    choice.value=mode;
+    const apply=el('button','Set sharing permission');
+    apply.onclick=async()=>{
+      const requested=choice.value;
+      if(!confirm((requested==='deny'?'Revoke AI sharing for ':'Allow '+(requested==='read'?'read-only handoff sharing with ':'handoff reads and journal recording by '))+labels[agent]+'? This is an explicit local decision for this project only. Public publication stays disabled.'))return;
+      apply.disabled=true;select.disabled=true;
+      try{
+        const privacy=await api('privacy-change',{provider:agent,mode:requested,confirm:true});
+        data.privacy=privacy;
+        connectionCache=data;
+        if(panel.contains(select))draw();
+      }catch(e){result.textContent='Sharing decision not confirmed. Check again before connecting: '+e.message}
+      finally{apply.disabled=false;select.disabled=false}
+    };
+    privacyBox.append(choice,apply);steps.append(privacyBox);
     if(view.name.startsWith('sample-'))steps.append(el('p','This is a practice project. Use Switch project in the desktop window before connecting your real work.','notice'));
     const guide=el('a',agent==='chatgpt'?'Open tunnel setup guide':'Open official installation guide');
     guide.href=guides[agent];guide.target='_blank';guide.rel='noopener noreferrer';
@@ -327,7 +351,7 @@ function showConnections(panel){
     if(!approvedSetup.has(agent)){
       const connect=el('button','Connect '+labels[agent],'primary');
       connect.onclick=()=>{
-        if(confirm('Continue setup for '+labels[agent]+' with this project only? The client may receive notes, Git state, tasks, permissions and evidence. This opens instructions; it does not authorize the provider or change client settings.')){
+        if(confirm('Continue setup for '+labels[agent]+' with this project only? The client may receive notes, Git state, tasks, permissions and evidence. This opens instructions; it does not authorize the provider or change client settings. Use Privacy & sharing to grant or revoke actual handoff access.')){
           approvedSetup.add(agent);draw();
         }
       };
@@ -352,7 +376,7 @@ function showConnections(panel){
       steps.append(el('p','Run in '+(windows?'PowerShell':'a terminal')+' after installation. Restart the client. '+({claude:'Claude uses local project scope.',gemini:'Gemini saves project settings. Keep local paths out of commits.',codex:'Codex may share this server across projects. Only register if that access is appropriate.'})[agent]));
     }
     const prompt='Use the HandoffSeal server for '+view.name+'. Call handoff_read and report the project name, history seal and open tasks. Do not change anything.';
-    steps.append(el('pre',command),copy('Copy configuration',command),el('h3','3 · Confirm from the client'),el('p',prompt),copy('Copy verification prompt',prompt),el('p','Send the prompt in your chosen client, then click Check again. Compare the returned seal with the journal shown here.'));
+    steps.append(el('pre',command),copy('Copy configuration',command),el('h3','3 · Confirm from the client'),el('p',prompt),copy('Copy verification prompt',prompt),el('p','Set the local sharing permission to read-only or read and record first. Send the prompt in your chosen client, then click Check again. Compare the returned seal with the journal shown here.'));
   }
   async function loadStatus(){
     scan.disabled=true;
@@ -368,7 +392,7 @@ function showConnections(panel){
   scan.onclick=loadStatus;
   check.onclick=async()=>{
     check.disabled=true;select.disabled=true;result.textContent='Testing local MCP…';
-    try{await api('check-bridge',{agent:select.value});result.textContent='Local bridge passed. Confirm the client separately in step 3.'}
+    try{await api('check-bridge',{agent:select.value});result.textContent='Local bridge passed. It has not sent your journal to a provider. Confirm the client separately in step 3.'}
     catch(e){result.textContent=e.message}
     finally{check.disabled=false;select.disabled=false}
   };

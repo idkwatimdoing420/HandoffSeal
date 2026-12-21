@@ -7,7 +7,7 @@ import sys
 import tempfile
 from desktop_support import APP_VERSION, desktop_lock, check_update, open_desk, RELEASES, DeskSession
 
-FILES = ('automation.py','integrations.py','performance.py','projects.py','INTEGRATIONS.md','CODE_SIGNING.md',
+FILES = ('automation.py','integrations.py','performance.py','projects.py','privacy_access.py','INTEGRATIONS.md','CODE_SIGNING.md','PRIVACY.md',
          'desktop_support.py','wintray.py','actions.py','audit.py','handoffseal.py','desk.py','continuity.py','benchmark.py',
          'cases.json','desk.html','desk.js','desk.css','install.py','LICENSE','README.md')
 HERE = Path(__file__).resolve().parent

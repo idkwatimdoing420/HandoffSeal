@@ -7,11 +7,11 @@
 <div class="actions"><button id="refresh"><span aria-hidden="true">↻</span> Refresh</button><button class="primary" id="add"><span aria-hidden="true">＋</span> Record update</button></div></div>
 <p role="alert" id="error" hidden></p>
 <section class="hero"><div><small>HANDOFF STATUS</small><h2 id="state">Checking…</h2><div id="block"></div></div>
-<div><small>LATEST CHECKPOINT</small><p id="next"></p><button id="copy">Copy handoff</button></div></section>
+<div><small>LATEST CHECKPOINT</small><p id="next"></p><button id="copy" title="Private handoff; share only with an authorized recipient">Copy handoff</button></div></section>
 <div id="metrics"></div>
 <nav></nav>
 <section id="panel"></section>
-<footer><div>Local journal · <code id="seal"></code></div><div class="actions"><button id="save">Export bundle</button><button id="load">Restore bundle</button><input type="file" accept=".json" id="file" hidden></div></footer>
+<footer><div>Private local journal · <code id="seal"></code></div><div class="actions"><button id="save" title="Private local export; do not publish">Export bundle</button><button id="load">Restore bundle</button><input type="file" accept=".json" id="file" hidden></div></footer>
 <dialog><form id="form">
 <small>APPEND TO JOURNAL</small><h2>Record update</h2>
 <label>Entry type<select id="kind"></select></label>

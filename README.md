@@ -6,11 +6,15 @@
 
 HandoffSeal stores a local journal for each trusted Git checkout. Capture a task before starting, record results from different agents, review disagreements and copy the handoff into the next session. The dashboard and command line use the same history. No model accounts, telemetry or Python packages are required for the app.
 
+## Privacy and intellectual property protection
+
+The application is public; your project journals and exports are not. AI sharing is denied by default and must be granted locally per project and provider profile. Public journal publication remains disabled. Every public release requires the [Privacy and Intellectual Property Protection Gate](PRIVACY.md), independent of the code-signing requirements.
+
 ## Desktop and assistant connections
 
-**Windows: [View HandoffSeal releases](https://github.com/idkwatimdoing420/HandoffSeal/releases/latest/download/HandoffSeal-Setup.exe)**
+**Windows: [View HandoffSeal releases](https://github.com/idkwatimdoing420/HandoffSeal/releases/latest)**
 
-Open the downloaded installer, then click **Finish**. After that, use **HandoffSeal Desktop** on your desktop or in the Start menu, and click **Open HandoffSeal** to continue your saved project. Keep the small app window running or minimized. **Open HandoffSeal** opens the desk in a dedicated Edge app window when available on Windows; **Open in default browser** is always available. **Minimize to tray** keeps it alive in the Windows notification area (taskbar fallback if unavailable). Click the tray icon to reopen the controls. A second desktop launch cannot start another instance for the same data directory.
+Once a trusted signed release is available, open its downloaded installer, then click **Finish**. After that, use **HandoffSeal Desktop** on your desktop or in the Start menu, and click **Open HandoffSeal** to continue your saved project. Keep the small app window running or minimized. **Open HandoffSeal** opens the desk in a dedicated Edge app window when available on Windows; **Open in default browser** is always available. **Minimize to tray** keeps it alive in the Windows notification area (taskbar fallback if unavailable). Click the tray icon to reopen the controls. A second desktop launch cannot start another instance for the same data directory.
 
 Git for Windows is required. The v0.3.3 release is unsigned and may be blocked by Smart App Control. Keep Windows protections enabled; the next release is held until a trusted publisher signs and validates it. See the [code signing policy](CODE_SIGNING.md). Updates preserve your saved journals. Choose **Check for updates** in the open desktop controls to check the public release metadata; it never downloads or installs updates automatically.
 

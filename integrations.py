@@ -12,6 +12,7 @@ from actions import parse
 from continuity import brief, database, require, transact
 from handoffseal import digest
 from desktop_support import APP_VERSION
+import privacy_access
 
 AGENTS = ('claude', 'chatgpt', 'codex', 'gemini')
 VERSIONS = ('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
@@ -71,7 +72,8 @@ def connections(repo):
         with closing(sqlite3.connect(journal.as_uri()+'?mode=ro',uri=True)) as db:
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='client_reads'").fetchone():
                 seen = {a:dict(time=t,seal=s) for a,t,s in db.execute('SELECT * FROM client_reads')}
-    return dict(project=str(Path(repo).resolve()), key=journal.stem[:10],
+    privacy = privacy_access.status(repo)
+    return dict(project=str(Path(repo).resolve()), key=journal.stem[:10], privacy=privacy,
                 windows=os.name=='nt', npm=bool(detect('npm')), winget=bool(detect('winget')),
                 profiles={a:dict(program=p,path=detect(p),read=seen.get(a))
                           for a,p in PROGRAMS.items()})
@@ -83,7 +85,7 @@ def check_bridge(repo,agent):
         dict(id=1,method='initialize',params=dict(protocolVersion='2025-06-18')),
         dict(method='notifications/initialized'),
         dict(id=2,method='tools/list'),
-        dict(id=3,method='tools/call',params=dict(name='handoff_read',arguments={}))]
+        dict(id=3,method='ping')]
     payload = ''.join(json.dumps(dict(jsonrpc='2.0',**r))+'\n' for r in requests).encode()
     # This process runs only our own CLI. Local checks cannot qualify as client activity.
     try:
@@ -93,10 +95,9 @@ def check_bridge(repo,agent):
         init, listing, reply = [json.loads(line)['result'] for line in proc.stdout.splitlines()]
         require(init['serverInfo']['name']=='handoffseal' and
                 {t['name'] for t in listing['tools']}=={t['name'] for t in TOOLS}
-                and not reply['isError'],'Local tool check failed')
-        read = json.loads(reply['content'][0]['text'])
-        require(read['agent']==agent and read['seal']==transact(repo)['seal'],
-                'Project changed during check. Try again.')
+                and reply=={},'Local tool check failed')
+        # Verify the local journal locally, not through a provider-bound tool.
+        transact(repo, existing_only=True)
     except (subprocess.SubprocessError, KeyError, IndexError, TypeError) as exc:
         raise ValueError('Local MCP check failed. Check the installed CLI and project.') from exc
     return {'ok':True}
@@ -135,11 +136,12 @@ def invoke(repo, agent, name, args):
             and all(isinstance(v, str) for v in args.values()), 'Check tool fields and read the current handoff')
     require(agent in AGENTS, 'Unknown client')
     # Bind the optimistic write token to a checkout and client, even for identical clones.
+    grant = privacy_access.authorized(repo,agent,write=name!='handoff_read')
     project_id = database(repo).stem
-    view = transact(repo)
+    view = transact(repo, existing_only=True)
 
     def token(state):
-        return digest([project_id, agent, state['token']])
+        return digest([project_id, agent, grant, state['token']])
 
     if name == 'handoff_read':
         return dict(agent=agent, project=Path(repo).name, seal=view['seal'], token=token(view), handoff=brief(view))
@@ -151,7 +153,7 @@ def invoke(repo, agent, name, args):
     else:
         kind, key, value = 'checkpoint', 'next', 'resume'
     entry = dict(kind=kind, key=key, agent=agent, value=value, note=args['note'])
-    updated = transact(repo, entry, expected=view['token'])
+    updated = transact(repo, entry, expected=view['token'], existing_only=True)
     return dict(saved=True, token=token(updated), seal=updated['seal'], blockers=updated['blockers'])
 
 
